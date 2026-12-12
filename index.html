@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>Hluboký les v25 — Husté jehličnany, textura země a potok pod můstkem</title>
+<title>Hluboký les v30 — Lesní hospoda, jehličnany a potok pod můstkem</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -181,6 +181,80 @@
   body.touch #btn-pointer { display: none; }
   body.touch #prompt { bottom: 176px; }
   body.touch #toast { top: 64px; bottom: auto; white-space: nowrap; }
+
+  #pub-modal {
+    position: fixed; inset: 0; z-index: 25;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(5, 10, 7, 0.65);
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    padding: 16px;
+  }
+  #pub-modal.open { display: flex; }
+  .pub-card {
+    width: min(440px, 100%);
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    background: rgba(20, 14, 10, 0.95);
+    border: 1px solid rgba(218, 166, 92, 0.45);
+    border-radius: 14px;
+    padding: 18px 20px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.75);
+    color: #f4ead8;
+  }
+  .pub-head {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    padding-bottom: 10px; margin-bottom: 12px;
+    border-bottom: 1px solid rgba(218, 166, 92, 0.24);
+  }
+  .pub-head h2 { font-size: 17px; color: #f6c978; margin-bottom: 3px; }
+  .pub-sub { font-size: 12px; color: #c7b194; }
+  .pub-close {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(218, 166, 92, 0.35);
+    color: #f4ead8; padding: 5px 10px;
+  }
+  .pub-wallet {
+    display: flex; flex-wrap: wrap; gap: 8px 14px;
+    padding: 9px 11px; margin-bottom: 12px;
+    border-radius: 9px;
+    background: rgba(255, 210, 140, 0.07);
+    border: 1px solid rgba(218, 166, 92, 0.22);
+    font-size: 12px; color: #ead8bd;
+  }
+  .pub-wallet b { color: #ffd480; }
+  .pub-list { display: flex; flex-direction: column; gap: 8px; }
+  .pub-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(218, 166, 92, 0.2);
+  }
+  .pub-item-title { font-size: 13.5px; font-weight: 600; color: #ffe7bd; }
+  .pub-item-desc { font-size: 11.5px; color: #bca78c; margin-top: 2px; line-height: 1.35; }
+  .pub-buy {
+    flex-shrink: 0;
+    background: rgba(218, 152, 58, 0.24);
+    border: 1px solid rgba(242, 184, 92, 0.55);
+    color: #fff2d6;
+    padding: 7px 11px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .pub-buy:hover:not(:disabled) {
+    background: rgba(218, 152, 58, 0.42);
+    border-color: #ffd082;
+  }
+  .pub-buy:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+  .pub-foot {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-top: 12px; padding-top: 10px;
+    border-top: 1px solid rgba(218, 166, 92, 0.2);
+    font-size: 11.5px; color: #b8a388;
+  }
 </style>
 <script type="importmap">
 {
@@ -205,15 +279,16 @@
 
 <div id="ui">
   <div class="header">
-    <h1>Hluboký les v25</h1>
+    <h1>Hluboký les v30</h1>
     <span id="fps">-- FPS</span>
   </div>
 
   <div class="stats-bar">
     <span>Košík: <b id="basket-total">0</b></span>
-    <span title="Hřiby">H: <b id="cnt-hrib">0</b></span>
-    <span title="Lišky">L: <b id="cnt-liska">0</b></span>
+    <span title="Hřiby (2 body)">H: <b id="cnt-hrib">0</b></span>
+    <span title="Lišky (1 bod)">L: <b id="cnt-liska">0</b></span>
     <span title="Muchomůrky">M: <b id="cnt-much">0</b></span>
+    <span title="Vypitá piva">Pivo: <b id="cnt-beers">0</b></span>
   </div>
 
   <div class="control">
@@ -257,12 +332,40 @@
     <button id="btn-throw">Hodit houbu (F)</button>
     <button id="btn-door">K domku</button>
   </div>
+  <div class="buttons">
+    <button id="btn-pub">Do hospody</button>
+    <button id="btn-sober">Voda (vystřízlivět)</button>
+  </div>
 
   <div class="hint">
     <b>Sběr hub</b>: namiřte na houbu (do 4,2 m) a stiskněte <b>E</b> nebo klikněte.<br>
-    <b>F</b>: hodit houbu po zvířeti (do cca 9 m) · <b>K domku</b>: přesun ke dveřím chaty, pak chůze dovnitř.<br>
-    <b>Myš</b>: tažení (nebo zámek myši) · <b>WASD / Šipky</b>: volný chod.
+    <b>Hospoda</b>: tlačítko <b>Do hospody</b>, u výčepu <b>E</b> / klik pro nákup piva za houby.<br>
+    <b>F</b>: hodit houbu po zvířeti · <b>Myš</b>: rozhlížení · <b>WASD / Šipky</b>: volný chod.
     <div class="badge" id="pos-badge">X: 0.0, Z: 0.0</div>
+  </div>
+</div>
+
+<div id="pub-modal" role="dialog" aria-modal="true" aria-labelledby="pub-title">
+  <div class="pub-card">
+    <div class="pub-head">
+      <div>
+        <h2 id="pub-title">Hospoda U Hřiba</h2>
+        <div class="pub-sub">„Čerstvé houby beru na míru, točený mok na žízeň!“</div>
+      </div>
+      <button class="pub-close" id="btn-pub-close">Zavřít (Esc)</button>
+    </div>
+    <div class="pub-wallet">
+      <span>Hřiby (2 b.): <b id="pub-hrib">0</b></span>
+      <span>Lišky (1 b.): <b id="pub-liska">0</b></span>
+      <span>Muchomůrky: <b id="pub-much">0</b></span>
+      <span>Na účtu: <b id="pub-credit">0</b> b.</span>
+      <span>Celkem bodů: <b id="pub-points">0</b></span>
+    </div>
+    <div class="pub-list" id="pub-menu-list"></div>
+    <div class="pub-foot">
+      <span id="pub-mood">Nálada: střízlivý houbař</span>
+      <button class="pub-buy" id="btn-pub-deposit">Odevzdat jedlé houby na účet</button>
+    </div>
   </div>
 </div>
 
@@ -314,7 +417,7 @@ sunLight.castShadow = true;
 sunLight.shadow.mapSize.setScalar(isTouch ? 2048 : Math.min(4096, renderer.capabilities.maxTextureSize));
 sunLight.shadow.camera.near = 2;
 sunLight.shadow.camera.far = 260;
-const dShadow = isTouch ? 42 : 45;
+const dShadow = isTouch ? 42 : 60;
 sunLight.shadow.camera.left = -dShadow;
 sunLight.shadow.camera.right = dShadow;
 sunLight.shadow.camera.top = dShadow;
@@ -333,11 +436,15 @@ state.bright = 1.0;
 document.getElementById('bright').addEventListener('input', e => { state.bright = parseFloat(e.target.value); document.getElementById('val-bright').textContent = Math.round(state.bright * 100) + ' %'; });
 
 const basket = { hrib: 0, liska: 0, muchomurka: 0 };
+const pubState = { credit: 0, beers: 0, drunk: 0, dream: 0, sipTimer: 0, mugTimer: 0, mugColor: 0xe8a428, menuOpen: false };
+function getEdiblePoints() { return pubState.credit + basket.hrib * 2 + basket.liska; }
 function updateBasketUI() {
   document.getElementById('cnt-hrib').textContent = basket.hrib;
   document.getElementById('cnt-liska').textContent = basket.liska;
   document.getElementById('cnt-much').textContent = basket.muchomurka;
   document.getElementById('basket-total').textContent = basket.hrib + basket.liska + basket.muchomurka;
+  document.getElementById('cnt-beers').textContent = pubState.beers;
+  if (pubState.menuOpen) renderPubMenu();
 }
 
 const toastEl = document.getElementById('toast');
@@ -388,15 +495,27 @@ function bridgeInfluence(x, z, s = state.seed) {
   return { inf: (1 - smoothstep(1.5, 2.4, Math.abs(lx))) * (1 - smoothstep(3.0, 4.2, Math.abs(lz))), lx, lz };
 }
 
-const CLEARING_PERIOD = 92;
+const CLEARING_PERIOD = 92, PUB_OFFSET = 68;
 function getClearingInfo(z, s = state.seed) {
   const idx = Math.round((z - 38) / CLEARING_PERIOD), cz = 38 + idx * CLEARING_PERIOD;
   const side = ((idx + Math.floor(s)) % 2 === 0) ? 1 : -1;
   return { idx, cx: pathX(cz, s) + side * 12.5, cz, side, radius: 13.5 };
 }
-function clearingInfluence(x, z, s = state.seed) {
+function getPubClearingInfo(z, s = state.seed) {
+  const idx = Math.round((z - PUB_OFFSET) / CLEARING_PERIOD), cz = PUB_OFFSET + idx * CLEARING_PERIOD;
+  const side = ((idx + Math.floor(s)) % 2 === 0) ? -1 : 1;
+  return { idx, cx: pathX(cz, s) + side * 13.5, cz, side, radius: 15.0 };
+}
+function cabinClearingInfluence(x, z, s = state.seed) {
   const cl = getClearingInfo(z, s);
   return 1.0 - smoothstep(cl.radius * 0.52, cl.radius * 1.05, Math.hypot(x - cl.cx, z - cl.cz));
+}
+function pubClearingInfluence(x, z, s = state.seed) {
+  const cl = getPubClearingInfo(z, s);
+  return 1.0 - smoothstep(cl.radius * 0.52, cl.radius * 1.05, Math.hypot(x - cl.cx, z - cl.cz));
+}
+function clearingInfluence(x, z, s = state.seed) {
+  return Math.max(cabinClearingInfluence(x, z, s), pubClearingInfluence(x, z, s));
 }
 function streamInfluence(x, z, s = state.seed) { return 1.0 - smoothstep(0.9, 2.4, streamDist(x, z, s)); }
 
@@ -405,9 +524,10 @@ function terrainH(x, z, s = state.seed) {
   const hills = Math.sin(x * 0.11 + s) * Math.cos(z * 0.085 - s * 0.5) * 0.85;
   const detail = (valueNoise2D(x * 0.24, z * 0.24, s) - 0.45) * 0.95 + (valueNoise2D(x * 0.55, z * 0.55, s + 17) - 0.5) * 0.35;
   let h = (hills + detail) * pathMask - (1 - pathMask) * 0.08;
-  const clInf = clearingInfluence(x, z, s);
+  const cabInf = cabinClearingInfluence(x, z, s), pubInf = pubClearingInfluence(x, z, s);
+  const clInf = Math.max(cabInf, pubInf);
   if (clInf > 0.001) {
-    const cl = getClearingInfo(z, s);
+    const cl = pubInf > cabInf ? getPubClearingInfo(z, s) : getClearingInfo(z, s);
     h = THREE.MathUtils.lerp(h, Math.sin(cl.cx * 0.11 + s) * Math.cos(cl.cz * 0.085 - s * 0.5) * 0.45 + 0.15, clInf * 0.92);
   }
   const d = streamDist(x, z, s);
@@ -421,6 +541,7 @@ function terrainH(x, z, s = state.seed) {
 function walkableH(x, z, s = state.seed) {
   const br = bridgeInfluence(x, z, s);
   if (Math.abs(br.lx) < 1.4 && Math.abs(br.lz) < 2.7) return 0.18;
+  const pf = pubFloor(x, z); if (pf !== null) return pf;
   const cf = cabinFloor(x, z); return cf !== null ? cf : terrainH(x, z, s);
 }
 
@@ -950,7 +1071,7 @@ function updateGrass() {
     if (i * i + j * j > R * R || n >= MAX_GRASS) continue;
     const ix = bx + i, iz = bz + j, a = hash12(ix * 0.37, iz * 0.91), b = hash12(ix * 0.73 + 5, iz * 0.29);
     const x = (ix + a - 0.5) * GRASS_CELL, z = (iz + b - 0.5) * GRASS_CELL;
-    if (valueNoise2D(x * 0.3, z * 0.3, state.seed + 21) < 0.30 || Math.abs(x - pathX(z)) < 1.2 + a * 0.5 || streamDist(x, z) < 1.7) continue;
+    if (valueNoise2D(x * 0.3, z * 0.3, state.seed + 21) < 0.30 || Math.abs(x - pathX(z)) < 1.2 + a * 0.5 || streamDist(x, z) < 1.7 || pubFloor(x, z) !== null || cabinFloor(x, z) !== null) continue;
     o.position.set(x, terrainH(x, z) - 0.02, z); o.rotation.y = a * 6.28; o.scale.setScalar(0.65 + b * 0.8); o.updateMatrix();
     grassInst.setMatrixAt(n, o.matrix); grassInst.setColorAt(n++, col.setHSL(0.24 + b * 0.08, 0.55, 0.20 + a * 0.14));
   }
@@ -1005,7 +1126,7 @@ decInst.castShadow = true; decInst.receiveShadow = true; decInst.frustumCulled =
 const birchCrownInst = new THREE.InstancedMesh(birchCrownGeo, birchLeafMat, MAX_TREES);
 birchCrownInst.castShadow = true; birchCrownInst.receiveShadow = true; birchCrownInst.frustumCulled = false; scene.add(birchCrownInst);
 
-const LOD_DIST = isTouch ? 36 : 50;
+const LOD_DIST = isTouch ? 36 : 62;
 function makeImpostor(trunkGeo, trunkM, crownGeo, crownM, tint) {
   const sc = new THREE.Scene(), cam = new THREE.OrthographicCamera(-3.6, 3.6, 11, -0.2, 0.1, 40);
   cam.position.set(0, 0, 15);
@@ -1186,7 +1307,203 @@ function createBridgeGroup() {
   return g;
 }
 
+function createPubGroup() {
+  const g = new THREE.Group();
+  const std = o => new THREE.MeshStandardMaterial({ roughness: 0.88, ...o });
+  const timber = std({ map: spruceBarkTex, bumpMap: spruceBarkTex.userData.bump, bumpScale: 4, color: 0x6b4b31 });
+  const darkWood = std({ color: 0x3b2617 });
+  const floorMat = std({ color: 0x735235 });
+  const plaster = std({ color: 0xe6dcc6, roughness: 0.92 });
+  const stone = std({ map: stoneTex, bumpMap: stoneTex.userData.bump, bumpScale: 7, color: 0x8a8b85 });
+  const shingle = paintTexture(256, 256, (u, v) => {
+    const row = Math.floor(v * 12), x = u * 10 + (row % 2) * 0.5, fy = v * 12 - row, gap = (x % 1) < 0.07 ? 0.45 : 1;
+    const k = (0.55 + hash12(Math.floor(x) % 10, row, 8) * 0.45) * gap * (0.55 + fy * 0.45) * (0.85 + tileNoise(u, v, 64, 64, 11) * 0.3);
+    return [145 * k, 72 * k, 54 * k, fy * gap];
+  });
+  const roofMat = std({ map: shingle, bumpMap: shingle.userData.bump, bumpScale: 6, color: 0xb6604c });
+  const trim = std({ color: 0x4b311e });
+  const brass = std({ color: 0xd9a83e, metalness: 0.72, roughness: 0.25 });
+  const iron = std({ color: 0x262628, metalness: 0.5, roughness: 0.5 });
+  const windowMat = std({ color: 0x445254, emissive: 0xffa638, emissiveIntensity: 0.45, roughness: 0.18 });
+  const fireMat = std({ color: 0x331100, emissive: 0xff6a1a, emissiveIntensity: 1.8 });
+  const beerMat = std({ color: 0xe8a428, emissive: 0x3b2100, emissiveIntensity: 0.25, roughness: 0.2 });
+  const foamMat = std({ color: 0xf7f1e1, roughness: 0.75 });
+  const glassMat = std({ color: 0xdbe8e4, transparent: true, opacity: 0.55, roughness: 0.12 });
+
+  const add = (geo, mat, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const box = (w, h, d, mat, x, y, z) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z);
+  const cyl = (r1, r2, h, mat, x, y, z, seg = 10) => add(new THREE.CylinderGeometry(r1, r2, h, seg), mat, x, y, z);
+
+  const addMug = (x, y, z, col = 0xe8a428) => {
+    const mMat = col === 0xe8a428 ? beerMat : std({ color: col, roughness: 0.2 });
+    cyl(0.068, 0.062, 0.17, glassMat, x, y + 0.085, z, 10);
+    cyl(0.056, 0.052, 0.13, mMat, x, y + 0.07, z, 10);
+    cyl(0.062, 0.060, 0.04, foamMat, x, y + 0.155, z, 10);
+    box(0.025, 0.09, 0.045, glassMat, x + 0.075, y + 0.085, z);
+  };
+  const addBarrel = (x, y, z, sc = 1) => {
+    cyl(0.32 * sc, 0.29 * sc, 0.78 * sc, timber, x, y + 0.39 * sc, z, 12);
+    for (const dy of [0.15, 0.63]) cyl(0.325 * sc, 0.325 * sc, 0.045 * sc, iron, x, y + dy * sc, z, 12);
+  };
+
+  // Podezdívka, podlaha, strop a krytá terasa se schody
+  box(7.6, 0.55, 5.8, stone, 0, 0.22, 0);
+  box(7.0, 0.06, 5.2, floorMat, 0, 0.52, 0);
+  box(7.2, 0.08, 2.7, floorMat, 0, 0.50, 3.85);
+  box(2.5, 0.22, 0.48, darkWood, 0, 0.36, 5.36);
+  box(2.5, 0.18, 0.48, darkWood, 0, 0.16, 5.78);
+  box(7.3, 0.12, 5.5, darkWood, 0, 3.16, 0);
+
+  // Stěny hospody (světlá omítka + hrázděné trámy), průchod dveří uprostřed (x in [-0.75, 0.75])
+  box(7.0, 2.6, 0.22, plaster, 0, 1.85, -2.55);
+  for (const sx of [-1, 1]) box(0.22, 2.6, 5.32, plaster, sx * 3.45, 1.85, 0);
+  for (const sx of [-1, 1]) box(2.75, 2.6, 0.22, plaster, sx * 2.15, 1.85, 2.55);
+  box(1.65, 0.65, 0.22, plaster, 0, 2.82, 2.55);
+
+  // Hrázdění a dřevěné rámy
+  for (const x of [-3.48, -0.78, 0.78, 3.48]) box(0.16, 2.68, 0.28, trim, x, 1.85, 2.56);
+  for (const x of [-3.48, 3.48]) box(0.16, 2.68, 0.28, trim, x, 1.85, -2.56);
+  for (const z of [-2.56, 0, 2.56]) for (const sx of [-1, 1]) box(0.28, 2.68, 0.16, trim, sx * 3.45, 1.85, z);
+  box(7.2, 0.15, 0.28, trim, 0, 2.48, 2.58);
+  box(7.2, 0.15, 0.28, trim, 0, 0.62, 2.58);
+  // Otevřené dveře
+  box(0.08, 1.9, 1.25, darkWood, -0.82, 1.5, 3.18);
+
+  // Okna (přední i boční)
+  for (const x of [-2.15, 2.15]) {
+    box(1.26, 1.12, 0.1, trim, x, 1.75, 2.66);
+    box(1.06, 0.92, 0.06, windowMat, x, 1.75, 2.69);
+    box(0.06, 0.92, 0.05, trim, x, 1.75, 2.72);
+    box(1.06, 0.06, 0.05, trim, x, 1.75, 2.72);
+  }
+  for (const sx of [-1, 1]) for (const z of [-0.9, 0.9]) {
+    box(0.1, 1.05, 1.1, trim, sx * 3.55, 1.78, z);
+    box(0.06, 0.85, 0.9, windowMat, sx * 3.58, 1.78, z);
+  }
+
+  // Sedlová střecha, štíty a komín
+  const tri = new THREE.Shape([new THREE.Vector2(-3.6, 3.16), new THREE.Vector2(3.6, 3.16), new THREE.Vector2(0, 5.25)]);
+  for (const z of [-2.68, 2.54]) add(new THREE.ExtrudeGeometry(tri, { depth: 0.14, bevelEnabled: false }), plaster, 0, 0, z);
+  for (const s of [-1, 1]) {
+    box(4.8, 0.18, 6.2, roofMat, s * 2.02, 4.02, 0).rotation.z = -s * 0.54;
+    box(4.85, 0.14, 0.12, darkWood, s * 2.02, 3.98, 3.12).rotation.z = -s * 0.54;
+  }
+  box(0.28, 0.18, 6.3, darkWood, 0, 5.28, 0);
+  box(0.72, 2.2, 0.72, stone, -2.35, 4.7, -1.45);
+  box(0.88, 0.16, 0.88, stone, -2.35, 5.84, -1.45);
+
+  // Stříška a zábradlí terasy
+  box(7.5, 0.12, 2.95, roofMat, 0, 2.84, 3.92).rotation.x = 0.14;
+  for (const x of [-3.35, -1.25, 1.25, 3.35]) box(0.15, 2.35, 0.15, darkWood, x, 1.65, 5.05);
+  for (const x of [-2.3, 2.3]) {
+    box(2.1, 0.08, 0.1, darkWood, x, 1.38, 5.05);
+    box(2.1, 0.06, 0.08, darkWood, x, 0.92, 5.05);
+  }
+  for (const sx of [-1, 1]) {
+    box(0.1, 0.08, 2.5, darkWood, sx * 3.35, 1.38, 3.85);
+    box(0.08, 0.06, 2.5, darkWood, sx * 3.35, 0.92, 3.85);
+  }
+
+  // Venkovní stoly a lavice na předzahrádce + sudy u vchodu
+  for (const sx of [-1, 1]) {
+    const tx = sx * 2.3, tz = 3.75;
+    box(1.35, 0.08, 0.72, floorMat, tx, 1.25, tz);
+    for (const lx of [-0.52, 0.52]) box(0.08, 0.72, 0.58, darkWood, tx + lx, 0.88, tz);
+    for (const sz of [-0.55, 0.55]) {
+      box(1.3, 0.07, 0.28, floorMat, tx, 0.95, tz + sz);
+      for (const lx of [-0.48, 0.48]) box(0.07, 0.42, 0.22, darkWood, tx + lx, 0.74, tz + sz);
+    }
+    addMug(tx - sx * 0.25, 1.29, tz + 0.08);
+    addBarrel(sx * 1.15, 0.54, 3.05, 0.92);
+  }
+
+  // Vývěsní štít nad vchodem (malovaný na Canvas)
+  const signCanvas = document.createElement('canvas'); signCanvas.width = 512; signCanvas.height = 192;
+  const sctx = signCanvas.getContext('2d');
+  sctx.fillStyle = '#2d1c10'; sctx.fillRect(0, 0, 512, 192);
+  sctx.strokeStyle = '#d9a44a'; sctx.lineWidth = 10; sctx.strokeRect(10, 10, 492, 172);
+  sctx.fillStyle = '#f7c96e'; sctx.font = 'bold 42px Georgia, serif'; sctx.textAlign = 'center';
+  sctx.fillText('HOSPODA U HŘIBA', 278, 86);
+  sctx.fillStyle = '#e8d7bc'; sctx.font = 'bold 26px sans-serif';
+  sctx.fillText('TOČENÉ PIVO ZA HOUBY', 278, 138);
+  // Ikona půllitru
+  sctx.fillStyle = '#e59c24'; sctx.fillRect(38, 62, 46, 72);
+  sctx.fillStyle = '#fff7e6'; sctx.fillRect(35, 48, 52, 20);
+  sctx.strokeStyle = '#fff7e6'; sctx.lineWidth = 6; sctx.strokeRect(84, 76, 16, 38);
+  const signTex = new THREE.CanvasTexture(signCanvas); signTex.colorSpace = THREE.SRGBColorSpace;
+  const signMat = std({ map: signTex, roughness: 0.65 });
+  box(2.15, 0.78, 0.08, signMat, 0, 2.75, 5.18);
+  box(2.22, 0.85, 0.05, darkWood, 0, 2.75, 5.14);
+
+  // Vchodová lucerna
+  const lanternMat = std({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 2.2 });
+  box(0.22, 0.3, 0.22, lanternMat, -1.05, 2.38, 2.95);
+  box(0.28, 0.06, 0.28, iron, -1.05, 2.55, 2.95);
+
+  // Vnitřní vybavení: krb, stůl s lavicemi, výčepní pult, pípa, sudy, tabule a hospodský
+  box(0.9, 1.55, 0.9, stone, -2.85, 1.32, -1.85);
+  box(0.5, 0.38, 0.08, fireMat, -2.85, 0.96, -1.38);
+
+  box(1.5, 0.08, 0.9, floorMat, -1.75, 1.25, 0.7);
+  for (const lx of [-0.55, 0.55]) box(0.09, 0.68, 0.65, darkWood, -1.75 + lx, 0.88, 0.7);
+  for (const sz of [-0.62, 0.62]) box(1.4, 0.07, 0.3, floorMat, -1.75, 0.95, 0.7 + sz);
+  addMug(-1.5, 1.29, 0.68);
+
+  // Výčepní pult (x: 0.65..3.25, z: -0.9)
+  box(2.55, 1.06, 0.68, darkWood, 1.95, 1.08, -0.88);
+  box(2.68, 0.08, 0.82, floorMat, 1.95, 1.63, -0.88);
+  // Pípa a půllitry na pultu
+  cyl(0.055, 0.065, 0.42, brass, 1.52, 1.88, -0.85, 10);
+  box(0.26, 0.06, 0.07, brass, 1.52, 2.08, -0.85);
+  for (const hx of [1.44, 1.60]) cyl(0.015, 0.015, 0.14, darkWood, hx, 2.15, -0.82, 6);
+  addMug(1.98, 1.67, -0.78);
+  addMug(2.26, 1.67, -0.84, 0x5c2b12);
+
+  // Sudy a police za výčepem
+  addBarrel(1.15, 0.55, -2.05, 1.05);
+  addBarrel(2.65, 0.55, -2.05, 1.05);
+  box(2.2, 0.07, 0.32, darkWood, 1.95, 2.0, -2.35);
+  for (let i = 0; i < 4; i++) addMug(1.2 + i * 0.48, 2.04, -2.32);
+
+  // Tabule s ceníkem za barem
+  const menuCanvas = document.createElement('canvas'); menuCanvas.width = 256; menuCanvas.height = 160;
+  const mctx = menuCanvas.getContext('2d');
+  mctx.fillStyle = '#18241b'; mctx.fillRect(0, 0, 256, 160);
+  mctx.strokeStyle = '#7b5836'; mctx.lineWidth = 8; mctx.strokeRect(6, 6, 244, 148);
+  mctx.fillStyle = '#f5d487'; mctx.font = 'bold 22px sans-serif'; mctx.fillText('CENÍK PIVA', 60, 38);
+  mctx.fillStyle = '#e7ece8'; mctx.font = '16px sans-serif';
+  mctx.fillText('Desítka 10° ..... 2 b.', 24, 68);
+  mctx.fillText('Ležák 12° ....... 3 b.', 24, 94);
+  mctx.fillText('Tmavý speciál ... 5 b.', 24, 120);
+  mctx.fillStyle = '#ffb3b3'; mctx.fillText('Muchomůrák .. 2 much.', 24, 144);
+  const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
+  box(1.35, 0.85, 0.05, std({ map: menuTex, roughness: 0.8 }), 1.95, 2.52, -2.41);
+
+  // Hospodský za pultem
+  const innkeeper = new THREE.Group();
+  innkeeper.position.set(1.95, 0.55, -1.65);
+  const skinMat = std({ color: 0xe6b89c, roughness: 0.75 });
+  const shirtMat = std({ color: 0xefe9db, roughness: 0.85 });
+  const vestMat = std({ color: 0x3b4d37, roughness: 0.85 });
+  const apronMat = std({ color: 0xf4efe3, roughness: 0.9 });
+  const hairMat = std({ color: 0x4b3222, roughness: 0.9 });
+  const ipAdd = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; innkeeper.add(m); return m; };
+  ipAdd(new THREE.CylinderGeometry(0.24, 0.28, 0.85, 10), vestMat, 0, 0.75, 0);
+  ipAdd(new THREE.BoxGeometry(0.42, 0.78, 0.14), apronMat, 0, 0.62, 0.18);
+  ipAdd(new THREE.SphereGeometry(0.18, 12, 10), skinMat, 0, 1.35, 0);
+  ipAdd(new THREE.CylinderGeometry(0.19, 0.2, 0.08, 12), hairMat, 0, 1.48, 0);
+  ipAdd(new THREE.BoxGeometry(0.18, 0.04, 0.06), hairMat, 0, 1.29, 0.17); // knír
+  for (const sx of [-1, 1]) ipAdd(new THREE.CylinderGeometry(0.06, 0.055, 0.45, 8), shirtMat, sx * 0.29, 0.98, 0.12).rotation.x = -0.55;
+  g.add(innkeeper);
+
+  const pubLight = new THREE.PointLight(0xffaa44, 1.8, 15); pubLight.position.set(0.4, 2.55, 0.2); g.add(pubLight);
+  const porchLight = new THREE.PointLight(0xffb552, 1.2, 11); porchLight.position.set(-1.0, 2.35, 3.25); g.add(porchLight);
+
+  return { group: g, windowMat, pubLight, porchLight, innkeeper };
+}
+
 const cabinObj = createCabinGroup(); scene.add(cabinObj.group);
+const pubObj = createPubGroup(); scene.add(pubObj.group);
 const bridges = [0, 1, 2].map(() => { const b = createBridgeGroup(); scene.add(b); return b; });
 
 const FIREFLY_COUNT = 190, fireflyPos = new Float32Array(FIREFLY_COUNT * 3), fireflySeeds = new Float32Array(FIREFLY_COUNT);
@@ -1275,7 +1592,7 @@ function makeBirdMesh() {
 }
 const turnToward = (cur, target, k) => cur + Math.atan2(Math.sin(target - cur), Math.cos(target - cur)) * k;
 
-let treeColliders = [], cabinCollider = null;
+let treeColliders = [], cabinCollider = null, pubCollider = null;
 function pickSafeDeerTarget(homeX, homeZ, rngSeed) {
   for (let attempt = 0; attempt < 8; attempt++) {
     const ang = hash12(rngSeed + attempt * 3.7, homeZ * 0.13) * Math.PI * 2, dist = 3.0 + hash12(homeX * 0.17, rngSeed + attempt * 7.1) * 11.5;
@@ -1356,6 +1673,11 @@ function rebuildWorld(centerX, centerZ) {
   cabinObj.group.position.set(cabinX, terrainH(cabinX, cabinZ), cabinZ); cabinObj.group.rotation.y = cl.side > 0 ? -Math.PI * 0.42 : Math.PI * 0.42;
   cabinCollider = { x: cabinX, z: cabinZ, r: 3.3 };
 
+  const pcl = getPubClearingInfo(centerZ), pubX = pcl.cx + pcl.side * 2.2, pubZ = pcl.cz;
+  pubObj.group.position.set(pubX, terrainH(pubX, pubZ), pubZ);
+  pubObj.group.rotation.y = pcl.side > 0 ? -Math.PI * 0.42 : Math.PI * 0.42;
+  pubCollider = { x: pubX, z: pubZ, r: 5.0 };
+
   const farIdx = [0, 0, 0, 0];
   let decTrunkIdx = 0, spruceTrunkIdx = 0, pineTrunkIdx = 0, birchTrunkIdx = 0, spruceCrownIdx = 0, pineCrownIdx = 0, decCrownIdx = 0, birchCrownIdx = 0;
   let leafCardIdx = 0, fernIdx = 0, rockIdx = 0, logIdx = 0, mushIdx = 0, spotIdx = 0;
@@ -1435,7 +1757,7 @@ function rebuildWorld(centerX, centerZ) {
         }
       } else if (distCam < 60 && distToPath > 1.7 && brInf < 0.08 && spawn >= state.density && spawn < state.density + 0.15) {
         const baseH = terrainH(tx, tz);
-        if ((rx < 0.55 || distToStream < 2.6) && rockIdx < MAX_PROPS) { dummy.position.set(tx, baseH + 0.05, tz); dummy.rotation.set(rx * 2, rz * 3, 0); dummy.scale.set(1.1, 0.75, 1); dummy.updateMatrix(); rockInst.setMatrixAt(rockIdx++, dummy.matrix); }
+        if ((rx < 0.55 || distToStream < 2.6) && clInf < 0.4 && rockIdx < MAX_PROPS) { dummy.position.set(tx, baseH + 0.05, tz); dummy.rotation.set(rx * 2, rz * 3, 0); dummy.scale.set(1.1, 0.75, 1); dummy.updateMatrix(); rockInst.setMatrixAt(rockIdx++, dummy.matrix); }
         else if (clInf < 0.3 && distToStream > 2.2 && logIdx < MAX_PROPS) { dummy.position.set(tx, baseH + 0.08, tz); dummy.rotation.set(0, rz * Math.PI, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); logInst.setMatrixAt(logIdx++, dummy.matrix); }
       }
     }
@@ -1564,8 +1886,16 @@ function collectMushroom(rec) {
 }
 function resolveCollisions(nx, nz, isPlayer = false) {
   for (let i = 0; i < treeColliders.length; i++) { const c = treeColliders[i], dx = nx - c.x, dz = nz - c.z, distSq = dx * dx + dz * dz, minR = c.r + 0.35; if (distSq < minR * minR && distSq > 1e-6) { const d = Math.sqrt(distSq); nx = c.x + (dx / d) * minR; nz = c.z + (dz / d) * minR; } }
-  if (isPlayer) { if (cabinBlocked(nx, nz)) { if (!cabinBlocked(nx, state.z)) nz = state.z; else if (!cabinBlocked(state.x, nz)) nx = state.x; else { nx = state.x; nz = state.z; } } }
-  else if (cabinCollider) { const dx = nx - cabinCollider.x, dz = nz - cabinCollider.z, distSq = dx * dx + dz * dz, minR = cabinCollider.r + 0.45; if (distSq < minR * minR && distSq > 1e-6) { const d = Math.sqrt(distSq); nx = cabinCollider.x + (dx / d) * minR; nz = cabinCollider.z + (dz / d) * minR; } }
+  if (isPlayer) {
+    if (cabinBlocked(nx, nz)) { if (!cabinBlocked(nx, state.z)) nz = state.z; else if (!cabinBlocked(state.x, nz)) nx = state.x; else { nx = state.x; nz = state.z; } }
+    if (pubBlocked(nx, nz)) { if (!pubBlocked(nx, state.z)) nz = state.z; else if (!pubBlocked(state.x, nz)) nx = state.x; else { nx = state.x; nz = state.z; } }
+  } else {
+    for (const bc of [cabinCollider, pubCollider]) {
+      if (!bc) continue;
+      const dx = nx - bc.x, dz = nz - bc.z, distSq = dx * dx + dz * dz, minR = bc.r + 0.45;
+      if (distSq < minR * minR && distSq > 1e-6) { const d = Math.sqrt(distSq); nx = bc.x + (dx / d) * minR; nz = bc.z + (dz / d) * minR; }
+    }
+  }
   return [nx, nz];
 }
 
@@ -1582,6 +1912,37 @@ function cabinBlocked(x, z) {
   if (ax < 2.0 && az < 1.6) return false;
   if (ax < 0.45 && lz > 0) return false;
   return true;
+}
+function pubLocal(x, z) { const g = pubObj.group, th = g.rotation.y, dx = x - g.position.x, dz = z - g.position.z, c = Math.cos(th), sn = Math.sin(th); return [dx * c - dz * sn, dx * sn + dz * c]; }
+function pubFloor(x, z) {
+  const [lx, lz] = pubLocal(x, z), ax = Math.abs(lx), fy = pubObj.group.position.y + 0.55;
+  if (ax < 3.3 && Math.abs(lz) < 2.45) return fy;
+  if (ax < 3.5 && lz >= 2.45 && lz < 5.15) return fy - 0.02;
+  if (ax < 1.25 && lz >= 5.15 && lz < 6.05) return THREE.MathUtils.lerp(terrainH(x, z), fy - 0.02, smoothstep(6.05, 5.15, lz));
+  return null;
+}
+function pubBlocked(x, z) {
+  const [lx, lz] = pubLocal(x, z), ax = Math.abs(lx);
+  if (ax > 3.8 || lz < -2.9 || lz > 5.3) return false;
+  // Terasa: volný střed ke schodům, zábradlí po stranách, venkovní stoly
+  if (lz > 2.8) {
+    if (lz > 4.8 && ax > 1.05) return true;
+    if (ax > 3.15) return true;
+    if (ax > 1.45 && ax < 3.05 && lz > 2.95 && lz < 4.55) return true;
+    return false;
+  }
+  // Průchod dveřmi
+  if (ax < 0.58 && lz >= 2.15 && lz <= 2.85) return false;
+  // Obvodové stěny hospody
+  if (ax > 3.1 || lz < -2.2 || lz > 2.15) return true;
+  // Výčepní pult (vpravo vzadu) a vnitřní stůl (vlevo)
+  if (lx > 0.4 && lx < 3.2 && lz > -2.2 && lz < -0.35) return true;
+  if (lx < -0.85 && lx > -2.65 && lz > -0.15 && lz < 1.55) return true;
+  return false;
+}
+function isAtPubBar(x = state.x, z = state.z) {
+  const [lx, lz] = pubLocal(x, z);
+  return Math.abs(lx) < 3.1 && Math.abs(lz) < 2.25 && Math.hypot(lx - 1.75, lz + 0.25) < 3.3;
 }
 const throwMats = { hrib: capMat.clone(), liska: capMat.clone(), muchomurka: capMat.clone() };
 throwMats.hrib.color.setHex(0x6e472b); throwMats.liska.color.setHex(0xe89a25); throwMats.muchomurka.color.setHex(0xd92b2b);
@@ -1615,8 +1976,149 @@ function goToCabin() {
   state.x = g.position.x + 4.6 * Math.sin(th); state.z = g.position.z + 4.6 * Math.cos(th); state.yaw = state.targetYaw = th; state.pitch = state.targetPitch = 0; state.camY = undefined;
   showToast('U dveří chaty — jděte dál dovnitř (W)');
 }
+function goToPub() {
+  const g = pubObj.group, th = g.rotation.y; setAutoPath(false);
+  state.x = g.position.x + 6.9 * Math.sin(th); state.z = g.position.z + 6.9 * Math.cos(th); state.yaw = state.targetYaw = th; state.pitch = state.targetPitch = 0.04; state.camY = undefined;
+  showToast('U hospody U Hřiba — vejdi dovnitř k výčepu (W)');
+}
+
+// První osoba: držený půllitr piva po nákupu
+scene.add(camera);
+const heldMug = new THREE.Group();
+const heldBeerMat = new THREE.MeshStandardMaterial({ color: 0xe8a428, emissive: 0x3b2100, emissiveIntensity: 0.25, roughness: 0.2 });
+const heldGlassMat = new THREE.MeshStandardMaterial({ color: 0xdbe8e4, transparent: true, opacity: 0.52, roughness: 0.12 });
+const heldFoamMat = new THREE.MeshStandardMaterial({ color: 0xf7f1e1, roughness: 0.75 });
+{
+  const addM = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); heldMug.add(m); };
+  addM(new THREE.CylinderGeometry(0.048, 0.044, 0.125, 12), heldGlassMat, 0, 0, 0);
+  addM(new THREE.CylinderGeometry(0.040, 0.037, 0.095, 12), heldBeerMat, 0, -0.01, 0);
+  addM(new THREE.CylinderGeometry(0.044, 0.043, 0.028, 12), heldFoamMat, 0, 0.05, 0);
+  addM(new THREE.BoxGeometry(0.018, 0.068, 0.032), heldGlassMat, 0.052, 0, 0);
+}
+heldMug.position.set(0.24, -0.20, -0.40);
+heldMug.visible = false;
+camera.add(heldMug);
+
+const PUB_BEERS = [
+  { id: 'desitka', key: '1', name: 'Lesní desítka 10° (0,3 l)', desc: 'Lehké osvěžující pivo z pramene. Lehce zrychlí krok.', cost: 2, currency: 'edible', color: 0xeeb838, drunk: 0.25, dream: 0, msg: 'Na zdraví! Lesní desítka krásně osvěží.' },
+  { id: 'lezak', key: '2', name: 'Poctivý ležák 12° (0,5 l)', desc: 'Zlatavý čepovaný ležák s hustou pěnou. Hřejivá nálada.', cost: 3, currency: 'edible', color: 0xdf921e, drunk: 0.45, dream: 0, msg: 'Poctivý půllitr! Hospodský čepuje na jedničku.' },
+  { id: 'special', key: '3', name: 'Tmavý hvozdový speciál (0,5 l)', desc: 'Silné medové pivo pro ostřílené houbaře. Pořádná špička!', cost: 5, currency: 'edible', color: 0x5c2b12, drunk: 0.85, dream: 0, msg: 'Tmavý speciál zahřeje u srdce i v nohách!' },
+  { id: 'muchomurak', key: '4', name: 'Zakázaný muchomůrák (0,3 l)', desc: 'Tajný lektvar z muchomůrek. Snový barevný les!', cost: 2, currency: 'much', color: 0xd9386a, drunk: 0.65, dream: 1.0, msg: 'Odvažný doušek! Les kolem tebe hraje kouzelnými barvami...' },
+  { id: 'voda', key: '5', name: 'Pramenitá voda (0,5 l)', desc: 'Čistá studánková voda na vystřízlivění.', cost: 0, currency: 'free', color: 0xc8eef8, drunk: -10, dream: -10, msg: 'Čerstvá voda ze studánky — hlava je zase čistá!' }
+];
+
+function spendEdiblePoints(cost) {
+  let rem = cost;
+  const useCredit = Math.min(pubState.credit, rem);
+  pubState.credit -= useCredit; rem -= useCredit;
+  if (rem % 2 === 1 && basket.liska > 0) { basket.liska--; rem--; }
+  const takeHrib = Math.min(basket.hrib, Math.floor(rem / 2));
+  basket.hrib -= takeHrib; rem -= takeHrib * 2;
+  const takeLiska = Math.min(basket.liska, rem);
+  basket.liska -= takeLiska; rem -= takeLiska;
+  if (rem > 0 && basket.hrib > 0) { basket.hrib--; pubState.credit += 2 - rem; rem = 0; }
+}
+function playPubClink() {
+  if (!audioOn || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  for (const [f, dt] of [[1580, 0], [2140, 0.05]]) {
+    const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(f, now + dt);
+    g.gain.setValueAtTime(0.0001, now + dt); g.gain.linearRampToValueAtTime(0.07, now + dt + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.25);
+    osc.connect(g); g.connect(audioCtx.destination); osc.start(now + dt); osc.stop(now + dt + 0.27);
+  }
+}
+function soberUp() {
+  pubState.drunk = 0; pubState.dream = 0; pubState.mugTimer = 0; heldMug.visible = false;
+  showToast('Voda ze studánky — hlava je zase čistá!');
+  if (pubState.menuOpen) renderPubMenu();
+}
+function buyBeer(beer) {
+  if (beer.currency === 'free') { soberUp(); return; }
+  if (beer.currency === 'edible') {
+    if (getEdiblePoints() < beer.cost) { showToast('Málo jedlých hub — nasbírej hřiby nebo lišky!'); return; }
+    spendEdiblePoints(beer.cost);
+  } else if (beer.currency === 'much') {
+    if (basket.muchomurka < beer.cost) { showToast(`Potřebuješ ${beer.cost} muchomůrky!`); return; }
+    basket.muchomurka -= beer.cost;
+  }
+  pubState.beers++;
+  pubState.drunk = Math.min(2.2, pubState.drunk + beer.drunk);
+  if (beer.dream > 0) pubState.dream = Math.min(1.5, pubState.dream + beer.dream);
+  pubState.sipTimer = 1.6;
+  pubState.mugTimer = 12.0;
+  heldBeerMat.color.setHex(beer.color);
+  heldMug.visible = true;
+  playPubClink();
+  updateBasketUI();
+  showToast(beer.msg);
+}
+function depositEdibleMushrooms() {
+  const gained = basket.hrib * 2 + basket.liska;
+  if (gained <= 0) { showToast('V košíku nejsou žádné hřiby ani lišky'); return; }
+  pubState.credit += gained;
+  basket.hrib = 0; basket.liska = 0;
+  updateBasketUI();
+  showToast(`Odevzdáno za ${gained} b. na účet u výčepního`);
+}
+const pubModal = document.getElementById('pub-modal'), pubMenuList = document.getElementById('pub-menu-list');
+function renderPubMenu() {
+  const pts = getEdiblePoints();
+  document.getElementById('pub-hrib').textContent = basket.hrib;
+  document.getElementById('pub-liska').textContent = basket.liska;
+  document.getElementById('pub-much').textContent = basket.muchomurka;
+  document.getElementById('pub-credit').textContent = pubState.credit;
+  document.getElementById('pub-points').textContent = pts;
+  const mood = pubState.dream > 0.1 ? 'kouzelně zasněný' : pubState.drunk < 0.15 ? 'střízlivý houbař' : pubState.drunk < 0.65 ? 'veselý náladový' : pubState.drunk < 1.3 ? 'v dobré špičce' : 'zpívající štamgast';
+  document.getElementById('pub-mood').textContent = `Nálada: ${mood} (vypito: ${pubState.beers})`;
+  document.getElementById('btn-pub-deposit').disabled = (basket.hrib + basket.liska) === 0;
+  pubMenuList.innerHTML = '';
+  for (const beer of PUB_BEERS) {
+    const row = document.createElement('div'); row.className = 'pub-item';
+    const info = document.createElement('div');
+    const title = document.createElement('div'); title.className = 'pub-item-title'; title.textContent = `[${beer.key}] ${beer.name}`;
+    const desc = document.createElement('div'); desc.className = 'pub-item-desc'; desc.textContent = beer.desc;
+    info.append(title, desc);
+    const btn = document.createElement('button'); btn.className = 'pub-buy';
+    let canBuy = true, label = 'Zdarma';
+    if (beer.currency === 'edible') { canBuy = pts >= beer.cost; label = `Koupit (${beer.cost} b.)`; }
+    else if (beer.currency === 'much') { canBuy = basket.muchomurka >= beer.cost; label = `Koupit (${beer.cost} M)`; }
+    else { canBuy = pubState.drunk > 0.02 || pubState.dream > 0.02; }
+    btn.textContent = label; btn.disabled = !canBuy;
+    btn.addEventListener('click', () => buyBeer(beer));
+    row.append(info, btn);
+    pubMenuList.appendChild(row);
+  }
+}
+function openPubMenu() {
+  if (pubState.menuOpen) return;
+  pubState.menuOpen = true;
+  if (document.pointerLockElement === canvas && document.exitPointerLock) document.exitPointerLock();
+  for (const k in keys) keys[k] = false;
+  renderPubMenu();
+  pubModal.classList.add('open');
+}
+function closePubMenu() {
+  if (!pubState.menuOpen) return;
+  pubState.menuOpen = false;
+  pubModal.classList.remove('open');
+}
+
 const keys = {};
-window.addEventListener('keydown', e => { keys[e.code] = true; if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault(); if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) setAutoPath(false); if (e.code === 'KeyE') { const m = findAimedMushroom(); if (m) collectMushroom(m); } if (e.code === 'KeyF' && !e.repeat) throwMushroom(); });
+window.addEventListener('keydown', e => {
+  if (pubState.menuOpen) {
+    if (e.code === 'Escape' || e.code === 'KeyE') { e.preventDefault(); closePubMenu(); return; }
+    const b = PUB_BEERS.find(x => `Digit${x.key}` === e.code || `Numpad${x.key}` === e.code);
+    if (b) { e.preventDefault(); buyBeer(b); }
+    return;
+  }
+  keys[e.code] = true;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) setAutoPath(false);
+  if (e.code === 'KeyE') { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); }
+  if (e.code === 'KeyF' && !e.repeat) throwMushroom();
+});
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 
 const btnMode = document.getElementById('btn-mode');
@@ -1625,16 +2127,19 @@ btnMode.addEventListener('click', () => { setAutoPath(!state.autoPath); if (stat
 
 const btnPointer = document.getElementById('btn-pointer');
 let pointerLocked = false, activePointerId = null, lastX = 0, lastY = 0, downX = 0, downY = 0;
-function applyLookDelta(dx, dy) { const sens = pointerLocked ? 0.0024 : 0.0042; state.targetYaw -= dx * sens; state.targetPitch = Math.max(-0.78, Math.min(0.88, state.targetPitch - dy * sens)); }
+function applyLookDelta(dx, dy) { if (pubState.menuOpen) return; const sens = pointerLocked ? 0.0024 : 0.0042; state.targetYaw -= dx * sens; state.targetPitch = Math.max(-0.78, Math.min(0.88, state.targetPitch - dy * sens)); }
 btnPointer.addEventListener('click', () => { if (document.pointerLockElement === canvas) document.exitPointerLock(); else if (canvas.requestPointerLock) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; btnPointer.textContent = pointerLocked ? 'Zamknout myš: ZAP' : 'Zamknout myš: VYP'; btnPointer.classList.toggle('active', pointerLocked); canvas.classList.toggle('locked', pointerLocked); canvas.classList.remove('dragging'); activePointerId = null; });
-canvas.addEventListener('pointerdown', e => { if (activePointerId !== null) return; downX = e.clientX; downY = e.clientY; if (pointerLocked) { const m = findAimedMushroom(); if (m) collectMushroom(m); return; } activePointerId = e.pointerId; lastX = e.clientX; lastY = e.clientY; canvas.classList.add('dragging'); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
+canvas.addEventListener('pointerdown', e => { if (pubState.menuOpen || activePointerId !== null) return; downX = e.clientX; downY = e.clientY; if (pointerLocked) { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); return; } activePointerId = e.pointerId; lastX = e.clientX; lastY = e.clientY; canvas.classList.add('dragging'); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
 function handlePointerMove(e) { if (pointerLocked) { applyLookDelta(e.movementX || 0, e.movementY || 0); return; } if (activePointerId === null || e.pointerId !== activePointerId) return; applyLookDelta(e.clientX - lastX, e.clientY - lastY); lastX = e.clientX; lastY = e.clientY; }
-function handlePointerEnd(e) { if (pointerLocked) return; if (activePointerId !== null && (!e || e.pointerId === activePointerId)) { const moved = Math.hypot((e?.clientX ?? downX) - downX, (e?.clientY ?? downY) - downY); activePointerId = null; canvas.classList.remove('dragging'); if (moved < (isTouch ? 12 : 6)) { const m = (isTouch && e?.clientX !== undefined && findAimedMushroom(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) || findAimedMushroom(); if (m) collectMushroom(m); } } }
+function handlePointerEnd(e) { if (pointerLocked) return; if (activePointerId !== null && (!e || e.pointerId === activePointerId)) { const moved = Math.hypot((e?.clientX ?? downX) - downX, (e?.clientY ?? downY) - downY); activePointerId = null; canvas.classList.remove('dragging'); if (moved < (isTouch ? 12 : 6)) { const m = (isTouch && e?.clientX !== undefined && findAimedMushroom(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) || findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); } } }
 canvas.addEventListener('pointermove', handlePointerMove); window.addEventListener('pointermove', handlePointerMove); canvas.addEventListener('pointerup', handlePointerEnd); canvas.addEventListener('pointercancel', handlePointerEnd); window.addEventListener('pointerup', handlePointerEnd); window.addEventListener('blur', () => { activePointerId = null; canvas.classList.remove('dragging'); });
 canvas.addEventListener('dblclick', () => { if (isTouch) return; state.x = pathX(state.z); setAutoPath(true); state.targetPitch = 0.03; });
 
-document.getElementById('btn-collect').addEventListener('click', () => { const m = findAimedMushroom(); if (m) collectMushroom(m); else showToast('Namiřte na houbu do 4,2 m'); });
+document.getElementById('btn-collect').addEventListener('click', () => { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); else showToast('Namiřte na houbu do 4,2 m nebo zajděte k výčepu'); });
+document.getElementById('btn-pub-close').addEventListener('click', closePubMenu);
+document.getElementById('btn-pub-deposit').addEventListener('click', depositEdibleMushrooms);
+pubModal.addEventListener('click', e => { if (e.target === pubModal) closePubMenu(); });
 document.getElementById('btn-clear-basket').addEventListener('click', () => { basket.hrib = basket.liska = basket.muchomurka = 0; updateBasketUI(); showToast('Košík vysypán'); });
 const ui = document.getElementById('ui'); document.getElementById('toggle-ui').addEventListener('click', () => ui.classList.toggle('collapsed'));
 
@@ -1656,6 +2161,8 @@ window.addEventListener('blur', () => endStick());
 document.getElementById('pick').addEventListener('click', () => document.getElementById('btn-collect').click());
 for (const id of ['btn-throw', 'throw']) document.getElementById(id).addEventListener('click', throwMushroom);
 document.getElementById('btn-door').addEventListener('click', goToCabin);
+document.getElementById('btn-pub').addEventListener('click', goToPub);
+document.getElementById('btn-sober').addEventListener('click', soberUp);
 if (isTouch) { document.body.classList.add('touch'); ui.classList.add('collapsed'); }
 
 const dayLabels = ['Úsvit', 'Ráno', 'Poledne', 'Odpoledne', 'Zlatá hodinka', 'Soumrak', 'Noc'];
@@ -1683,24 +2190,45 @@ const fpsEl = document.getElementById('fps'), posBadge = document.getElementById
 let needResize = false;
 function animate(now) {
   const dt = Math.min((now - lastTime) * 0.001, 0.1), tSec = now * 0.001; lastTime = now;
-  const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 2.0 : 1.0; let movedDist = 0;
-  if (state.autoPath) { const dWalk = dt * 1.55 * state.speed; state.walk += dWalk; state.z = state.walk; state.x = pathX(state.z); state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0); movedDist = dWalk; }
-  else { const turnSpeed = 1.9 * dt; if (keys['ArrowLeft']) state.targetYaw += turnSpeed; if (keys['ArrowRight']) state.targetYaw -= turnSpeed; const fwdIn = (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0) - (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - joy.y; const strIn = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + joy.x; const moveSpeed = 4.2 * Math.max(state.speed, 0.7) * sprint * dt * (joy.id !== null ? Math.min(1, Math.hypot(joy.x, joy.y)) : 1); const fwdX = -Math.sin(state.yaw), fwdZ = -Math.cos(state.yaw), rightX = Math.cos(state.yaw), rightZ = -Math.sin(state.yaw); let vx = fwdX * fwdIn + rightX * strIn, vz = fwdZ * fwdIn + rightZ * strIn, vLen = Math.hypot(vx, vz); if (vLen > 0.001) { const [rx, rz] = resolveCollisions(state.x + (vx / vLen) * moveSpeed, state.z + (vz / vLen) * moveSpeed, true); movedDist = Math.hypot(rx - state.x, rz - state.z); state.x = rx; state.z = rz; } }
+  const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 2.0 : 1.0;
+  const beerBoost = pubState.drunk > 0.05 ? 1.12 : 1.0;
+  let movedDist = 0;
+  if (!pubState.menuOpen) {
+    if (state.autoPath) { const dWalk = dt * 1.55 * state.speed * beerBoost; state.walk += dWalk; state.z = state.walk; state.x = pathX(state.z); state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0); movedDist = dWalk; }
+    else { const turnSpeed = 1.9 * dt; if (keys['ArrowLeft']) state.targetYaw += turnSpeed; if (keys['ArrowRight']) state.targetYaw -= turnSpeed; const fwdIn = (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0) - (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - joy.y; const strIn = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + joy.x; const moveSpeed = 4.2 * Math.max(state.speed, 0.7) * sprint * beerBoost * dt * (joy.id !== null ? Math.min(1, Math.hypot(joy.x, joy.y)) : 1); const fwdX = -Math.sin(state.yaw), fwdZ = -Math.cos(state.yaw), rightX = Math.cos(state.yaw), rightZ = -Math.sin(state.yaw); let vx = fwdX * fwdIn + rightX * strIn, vz = fwdZ * fwdIn + rightZ * strIn, vLen = Math.hypot(vx, vz); if (vLen > 0.001) { const [rx, rz] = resolveCollisions(state.x + (vx / vLen) * moveSpeed, state.z + (vz / vLen) * moveSpeed, true); movedDist = Math.hypot(rx - state.x, rz - state.z); state.x = rx; state.z = rz; } }
+  }
   state.yaw += (state.targetYaw - state.yaw) * 0.35; state.pitch += (state.targetPitch - state.pitch) * 0.35;
+
+  pubState.drunk = Math.max(0, pubState.drunk - dt * 0.018);
+  pubState.dream = Math.max(0, pubState.dream - dt * 0.065);
+  if (pubState.mugTimer > 0) {
+    pubState.mugTimer = Math.max(0, pubState.mugTimer - dt);
+    if (pubState.sipTimer > 0) pubState.sipTimer = Math.max(0, pubState.sipTimer - dt);
+    const sipP = pubState.sipTimer > 0 ? Math.sin((pubState.sipTimer / 1.6) * Math.PI) : 0;
+    heldMug.visible = pubState.mugTimer > 0;
+    heldMug.position.set(0.24 - sipP * 0.14, -0.20 + sipP * 0.10 + Math.sin(tSec * 2.5) * 0.005, -0.40 + sipP * 0.08);
+    heldMug.rotation.set(sipP * 0.55, 0.25, sipP * 0.35);
+  } else heldMug.visible = false;
 
   stepAccum += movedDist; if (stepAccum > 1.75) { stepAccum = 0; triggerStepSound(sprint); }
   if (Math.hypot(state.x - lastBuildCenterX, state.z - lastBuildCenterZ) > 24 || state.seed !== lastBuildSeed || state.density !== lastBuildDensity) rebuildWorld(state.x, state.z);
 
   const bobY = movedDist > 0.001 ? Math.sin((state.autoPath ? state.walk : state.x + state.z) * 3.52) * 0.035 : 0;
   const tgtY = walkableH(state.x, state.z) + 1.58; if (state.camY === undefined || Math.abs(tgtY - state.camY) > 2) state.camY = tgtY; else state.camY += (tgtY - state.camY) * Math.min(1, dt * 14);
-  camera.position.set(state.x, state.camY + bobY, state.z); camera.rotation.order = 'YXZ'; camera.rotation.y = state.yaw; camera.rotation.x = state.pitch;
+  const sway = Math.max(0, pubState.drunk - 0.1) * 0.028;
+  camera.position.set(state.x, state.camY + bobY, state.z); camera.rotation.order = 'YXZ'; camera.rotation.y = state.yaw + Math.sin(tSec * 1.3) * sway * 0.9; camera.rotation.x = state.pitch + Math.cos(tSec * 1.7) * sway * 0.6; camera.rotation.z = Math.sin(tSec * 2.1) * sway;
+  const targetFov = 62 + (pubState.dream > 0.02 ? Math.sin(tSec * 2.4) * 4.5 * Math.min(1, pubState.dream) : 0) + Math.sin(tSec * 1.5) * sway * 65;
+  if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
 
   const aimed = findAimedMushroom();
-  if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Hřib' : (aimed.type === 'liska' ? 'Liška' : 'Muchomůrka')} — sebrat [E / klik]`; promptEl.classList.add('visible'); } else { let near = 1e9; for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z)); for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z)); if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Zvíře je blízko — hoď houbu [F]'; promptEl.classList.add('visible'); } else promptEl.classList.remove('visible'); }
+  if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Hřib' : (aimed.type === 'liska' ? 'Liška' : 'Muchomůrka')} — sebrat [E / klik]`; promptEl.classList.add('visible'); }
+  else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `Hospoda U Hřiba — objednat pivo (${getEdiblePoints()} b.) [E / klik]`; promptEl.classList.add('visible'); }
+  else { let near = 1e9; for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z)); for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z)); if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Zvíře je blízko — hoď houbu [F]'; promptEl.classList.add('visible'); } else promptEl.classList.remove('visible'); }
 
   const sunAngle = (state.day - 0.15) * Math.PI, sunH = Math.sin(sunAngle);
   const nightFactor = THREE.MathUtils.smoothstep(-sunH, -0.25, 0.35), sunsetFactor = 1.0 - Math.min(1.0, Math.abs(sunH) * 3.5);
   const skyCol = cDaySky.clone().lerp(cSunsetSky, sunsetFactor * 0.65).lerp(cNightSky, nightFactor);
+  if (pubState.dream > 0.02) skyCol.lerp(tmpColor.setHSL((tSec * 0.18) % 1, 0.55, 0.45), Math.min(0.45, pubState.dream * 0.35));
   scene.background = skyCol; windTime.value = tSec % 1000;
   const dusk = Math.max(0, sunsetFactor);
   skyU.uHorizon.value.copy(skyCol); skyU.uNight.value = nightFactor;
@@ -1719,6 +2247,14 @@ function animate(now) {
   if (sk !== shadowKey) { shadowKey = sk; sunLight.position.set(shx + 66, Math.max(sunH * 40, 14) * 3, shz + 84); sunLight.target.position.set(shx, 0, shz); renderer.shadowMap.needsUpdate = true; }
   sunLight.intensity = THREE.MathUtils.lerp(2.1, 0.28, nightFactor); hemiLight.intensity = THREE.MathUtils.lerp(1.2, 0.22, nightFactor);
   cabinObj.windowMat.emissiveIntensity = THREE.MathUtils.lerp(0.15, 2.2, nightFactor); { const [clx, clz] = cabinLocal(state.x, state.z), inCab = Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95; cabinObj.cabinLight.intensity += ((inCab ? 2.4 : nightFactor * 2.6) - cabinObj.cabinLight.intensity) * Math.min(1, dt * 6); }
+  pubObj.windowMat.emissiveIntensity = THREE.MathUtils.lerp(0.35, 2.4, nightFactor);
+  {
+    const [plx, plz] = pubLocal(state.x, state.z), inPub = Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45;
+    pubObj.pubLight.intensity += ((inPub ? 2.8 : 1.3 + nightFactor * 1.6) - pubObj.pubLight.intensity) * Math.min(1, dt * 6);
+    pubObj.porchLight.intensity = 0.7 + nightFactor * 1.7;
+    pubObj.innkeeper.position.y = 0.55 + Math.sin(tSec * 2.4) * 0.015;
+    pubObj.innkeeper.rotation.y = Math.sin(tSec * 0.9) * 0.12;
+  }
 
   for (let i = 0; i < deerList.length; i++) {
     const d = deerList[i]; d.stateTimer -= dt; if (Math.hypot(state.x - d.x, state.z - d.z) < 8.5 && d.state !== 'alert' && d.state !== 'flee') { d.state = 'alert'; d.stateTimer = 2.4; }
