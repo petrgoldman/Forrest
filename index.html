@@ -167,6 +167,54 @@
     pointer-events: none; opacity: 0; transition: opacity 0.2s ease; z-index: 12;
   }
   #toast.visible { opacity: 1; }
+  #fx-overlay {
+    position: fixed; inset: 0; pointer-events: none; z-index: 8;
+    transition: box-shadow 0.2s ease;
+  }
+  #blackout {
+    position: fixed; inset: 0; z-index: 22;
+    background: #050404; opacity: 0; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    color: #f4ead8; font-family: Georgia, serif; font-size: 20px;
+    letter-spacing: 0.4px; text-align: center; padding: 24px;
+  }
+  #blackout-msg {
+    max-width: 440px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+  }
+  #status-hud {
+    position: fixed; top: 14px; right: 112px; z-index: 10;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    padding: 8px 13px; border-radius: 12px;
+    background: rgba(10, 16, 12, 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(140, 180, 150, 0.24);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+  }
+  .st-group { min-width: 84px; }
+  .st-label {
+    display: flex; justify-content: space-between; gap: 8px;
+    font-size: 11px; color: #cde3d3; font-variant-numeric: tabular-nums;
+  }
+  .st-label b { color: #f4ead8; font-weight: 600; }
+  .st-track {
+    height: 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden; margin-top: 3px;
+  }
+  .st-fill {
+    height: 100%; width: 0%; border-radius: 999px;
+    transition: width 0.2s ease, background 0.25s ease;
+  }
+  .st-sub {
+    font-size: 10px; color: #9fc4aa; margin-top: 2px;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  @media (max-width: 720px) {
+    #status-hud { left: 12px; right: 98px; top: 12px; gap: 6px 10px; padding: 6px 10px; }
+    .st-group { min-width: 68px; flex: 1 1 42%; }
+  }
   #fallback {
     display: none; position: fixed; inset: 0; background: #080e0a; color: #d8f3dc;
     padding: 32px; font-size: 14px; line-height: 1.6;
@@ -273,6 +321,26 @@
 <button id="throw">Throw</button>
 <div id="prompt"></div>
 <div id="toast"></div>
+<div id="fx-overlay"></div>
+<div id="blackout"><div id="blackout-msg"></div></div>
+<div id="status-hud" aria-label="Player status">
+  <div class="st-group">
+    <div class="st-label"><span>Thirst</span><b id="st-thirst-val">15%</b></div>
+    <div class="st-track"><div class="st-fill" id="st-thirst-fill" style="width:15%;background:#4ec5f1"></div></div>
+  </div>
+  <div class="st-group">
+    <div class="st-label"><span>Injury</span><b id="st-injury-val">0%</b></div>
+    <div class="st-track"><div class="st-fill" id="st-injury-fill" style="width:0%;background:#e55353"></div></div>
+  </div>
+  <div class="st-group">
+    <div class="st-label"><span>Beers</span><b id="st-beers-val">0</b></div>
+    <div class="st-track"><div class="st-fill" id="st-drunk-fill" style="width:0%;background:#efb444"></div></div>
+  </div>
+  <div class="st-group">
+    <div class="st-label"><span>Mushrooms</span><b id="st-mush-val">0</b></div>
+    <div class="st-sub" id="st-mush-sub">0P · 0C · 0F</div>
+  </div>
+</div>
 <div id="fallback">Failed to load Three.js from CDN (please check your internet connection).</div>
 
 <button id="toggle-ui" title="Show / hide controls">Controls</button>
@@ -336,10 +404,14 @@
     <button id="btn-pub">To Pub</button>
     <button id="btn-sober">Water (Sober Up)</button>
   </div>
+  <div class="buttons">
+    <button id="btn-climb" style="grid-column: 1 / -1">Climb Tree (C / Space)</button>
+  </div>
 
   <div class="hint">
     <b>Foraging</b>: aim at a mushroom (within 4.2 m) and press <b>E</b> or click.<br>
     <b>Pub</b>: click <b>To Pub</b>, then press <b>E</b> / click at the bar to trade mushrooms for beer &amp; snacks.<br>
+    <b>Boars</b>: if a wild boar charges, sprint (<b>Shift</b>) or climb the nearest tree (<b>C / Space</b>).<br>
     <b>F</b>: throw a mushroom at wildlife · <b>Mouse</b>: look around · <b>WASD / Arrows</b>: free walk.
     <div class="badge" id="pos-badge">X: 0.0, Z: 0.0</div>
   </div>
@@ -471,16 +543,36 @@ document.getElementById('bright').addEventListener('input', e => { state.bright 
 
 const basket = { hrib: 0, liska: 0, muchomurka: 0 };
 const pubState = { credit: 0, beers: 0, snacks: 0, drunk: 0, dream: 0, sugarTimer: 0, sipTimer: 0, mugTimer: 0, mugColor: 0xe8a428, heldType: null, menuOpen: false };
+const playerStatus = { thirst: 15, injury: 0, stumbleDir: 0, stumbleCur: 0, stumbleTimer: 0 };
+const fxOverlay = document.getElementById('fx-overlay');
 function getEdiblePoints() { return pubState.credit + basket.hrib * 2 + basket.liska; }
 function getTotalMushrooms() { return basket.hrib + basket.liska + basket.muchomurka; }
+function updateStatusHUD() {
+  const th = Math.round(playerStatus.thirst);
+  const inj = Math.round(playerStatus.injury);
+  document.getElementById('st-thirst-val').textContent = `${th}%`;
+  const thFill = document.getElementById('st-thirst-fill');
+  thFill.style.width = `${playerStatus.thirst}%`;
+  thFill.style.background = playerStatus.thirst > 85 ? '#e55353' : playerStatus.thirst > 65 ? '#f2a649' : '#4ec5f1';
+  document.getElementById('st-injury-val').textContent = `${inj}%`;
+  document.getElementById('st-injury-fill').style.width = `${playerStatus.injury}%`;
+  document.getElementById('st-beers-val').textContent = pubState.drunk >= 0.85 ? `${pubState.beers} · dizzy` : `${pubState.beers}`;
+  const drFill = document.getElementById('st-drunk-fill');
+  drFill.style.width = `${Math.min(100, (pubState.drunk / 2.4) * 100)}%`;
+  drFill.style.background = pubState.drunk >= 0.85 ? '#f06543' : '#efb444';
+  document.getElementById('st-mush-val').textContent = getTotalMushrooms();
+  document.getElementById('st-mush-sub').textContent = `${basket.hrib}P · ${basket.liska}C · ${basket.muchomurka}F`;
+}
 function updateBasketUI() {
   document.getElementById('cnt-hrib').textContent = basket.hrib;
   document.getElementById('cnt-liska').textContent = basket.liska;
   document.getElementById('cnt-much').textContent = basket.muchomurka;
   document.getElementById('basket-total').textContent = basket.hrib + basket.liska + basket.muchomurka;
   document.getElementById('cnt-beers').textContent = pubState.beers;
+  updateStatusHUD();
   if (pubState.menuOpen) renderPubMenu();
 }
+updateStatusHUD();
 
 const toastEl = document.getElementById('toast');
 let toastTimer = null;
@@ -1985,21 +2077,94 @@ function createPubGroup() {
     add(new THREE.SphereGeometry(0.05, 8, 6), bulbMat, Math.cos(a) * 0.45, 2.60, 0.25 + Math.sin(a) * 0.45);
   }
 
-  // Krb s římsou, komínovým tělesem, měděným kotlíkem a animovaným plamenem
-  box(1.00, 1.65, 0.96, stone, -2.83, 1.38, -1.94);
-  box(0.86, 1.25, 0.78, stone, -2.83, 2.48, -2.02);
-  box(1.14, 0.10, 1.06, darkWood, -2.81, 1.85, -1.91);
-  box(0.55, 0.42, 0.04, fireMat, -2.83, 0.96, -1.44);
-  const flames = [0, 1, 2].map(i => {
-    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 6), fireMat);
-    fl.position.set(-2.94 + i * 0.11, 0.95, -1.36); g.add(fl); return fl;
+  // Realistický zapuštěný kamenný krb s hořícími poleny, žhavými uhlíky, jiskrami a zavěšeným kotlíkem
+  const charMat = std({ color: 0x1b1918, roughness: 0.98 });
+  const sootBrick = std({ map: stoneTex, bumpMap: stoneTex.userData.bump, bumpScale: 6.5, color: 0x2a2320, roughness: 0.96 });
+  const charLogMat = std({ map: spruceBarkTex, bumpMap: spruceBarkTex.userData.bump, bumpScale: 4, color: 0x3a2518, emissive: 0x451200, emissiveIntensity: 0.35, roughness: 0.94 });
+  const emberMat = new THREE.MeshStandardMaterial({ color: 0x3a1408, emissive: 0xff3b08, emissiveIntensity: 2.0, roughness: 0.9 });
+  const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0xff4a0a, transparent: true, opacity: 0.78, depthWrite: false, blending: THREE.AdditiveBlending });
+  const flameMidMat = new THREE.MeshBasicMaterial({ color: 0xff961a, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
+  const flameCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending });
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffc850, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+
+  // Kamenné ohniště, topeniště, pilíře, překlad, klenák a komínové těleso
+  box(1.32, 0.10, 1.26, stone, -2.66, 0.605, -1.78);
+  box(0.76, 0.02, 0.72, charMat, -2.66, 0.665, -1.94, false);
+  box(0.84, 1.04, 0.14, sootBrick, -2.66, 1.175, -2.33);
+  for (const sx of [-1, 1]) box(0.24, 1.04, 0.90, stone, -2.66 + sx * 0.48, 1.175, -1.94);
+  box(1.22, 0.24, 0.92, stone, -2.66, 1.70, -1.94);
+  for (let v = -2; v <= 2; v++) {
+    box(0.16, 0.19 - Math.abs(v) * 0.015, 0.06, stone, -2.66 + v * 0.18, 1.66 + (2 - Math.abs(v)) * 0.02, -1.46);
+  }
+  box(1.06, 0.56, 0.78, stone, -2.66, 2.18, -2.02);
+  box(0.88, 0.66, 0.66, stone, -2.66, 2.77, -2.08);
+
+  // Masivní dubová římsa krbu s konzolami, svícnem a korbelem
+  box(1.42, 0.12, 0.34, darkWood, -2.66, 1.88, -1.56);
+  for (const sx of [-1, 1]) box(0.12, 0.18, 0.18, darkWood, -2.66 + sx * 0.50, 1.73, -1.52);
+  cyl(0.035, 0.05, 0.03, brass, -3.10, 1.955, -1.52, 8, false);
+  cyl(0.016, 0.018, 0.12, foamMat, -3.10, 2.02, -1.52, 8, false);
+  add(new THREE.SphereGeometry(0.02, 6, 5), bulbMat, -3.10, 2.10, -1.52, false);
+  addMug(-2.24, 1.94, -1.52);
+
+  // Kovaný rošt, žhavé uhlíky a zkřížená polena
+  for (let i = -2; i <= 2; i++) cyl(0.012, 0.012, 0.44, iron, -2.66 + i * 0.11, 0.72, -1.90, 6, false).rotation.x = Math.PI / 2;
+  for (const gz of [-2.06, -1.74]) box(0.56, 0.025, 0.025, iron, -2.66, 0.70, gz, false);
+  for (let e = 0; e < 8; e++) {
+    const ea = e * 0.8 + 0.3, er = 0.08 + (e % 3) * 0.07;
+    const em = add(new THREE.DodecahedronGeometry(0.036 + (e % 2) * 0.012, 0), emberMat, -2.66 + Math.cos(ea) * er * 1.4, 0.71, -1.90 + Math.sin(ea) * er, false);
+    em.scale.set(1.2, 0.65, 1.0);
+  }
+  const logSpecs = [
+    [-2.72, 0.78, -1.88, 0, 0.28, Math.PI / 2 - 0.18],
+    [-2.60, 0.79, -1.92, 0, -0.35, Math.PI / 2 + 0.14],
+    [-2.66, 0.85, -1.89, 0.22, 1.15, Math.PI / 2 + 0.05]
+  ];
+  for (const [lx, ly, lz, rx, ry, rz] of logSpecs) {
+    const lg = cyl(0.048, 0.054, 0.48, charLogMat, lx, ly, lz, 8, false);
+    lg.rotation.set(rx, ry, rz);
+  }
+
+  // Vrstvené aditivní plameny a stoupající jiskry
+  const flameSpecs = [
+    [-2.78, 0.94, -1.88, 0.075, 0.28, flameOuterMat],
+    [-2.66, 0.99, -1.92, 0.095, 0.36, flameOuterMat],
+    [-2.54, 0.93, -1.87, 0.070, 0.26, flameOuterMat],
+    [-2.71, 0.95, -1.89, 0.058, 0.24, flameMidMat],
+    [-2.61, 0.96, -1.90, 0.062, 0.26, flameMidMat],
+    [-2.66, 0.93, -1.89, 0.042, 0.18, flameCoreMat]
+  ];
+  const flames = flameSpecs.map(([fx, fy, fz, r, h, mat], i) => {
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
+    fl.position.set(fx, fy, fz);
+    fl.userData = { baseY: fy, phase: i * 1.15 };
+    g.add(fl);
+    return fl;
   });
-  add(new THREE.SphereGeometry(0.14, 10, 8), copper, -2.83, 1.02, -1.31);
+  const sparks = Array.from({ length: 6 }, (_, i) => {
+    const sp = new THREE.Mesh(new THREE.SphereGeometry(0.011, 5, 4), sparkMat);
+    sp.userData = { bx: -2.76 + (i % 3) * 0.10, bz: -1.94 + Math.floor(i / 3) * 0.08, speed: 0.42 + (i % 3) * 0.11, phase: i * 0.63 };
+    sp.position.set(sp.userData.bx, 0.92, sp.userData.bz);
+    g.add(sp);
+    return sp;
+  });
+
+  // Měděný kotlík zavěšený na řetězu nad ohněm + pohrabáč a polínka vedle krbu
+  cyl(0.012, 0.012, 0.24, iron, -2.66, 1.44, -1.88, 6, false);
+  const bail = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.010, 6, 12, Math.PI), iron);
+  bail.position.set(-2.66, 1.28, -1.88); g.add(bail);
+  add(new THREE.SphereGeometry(0.135, 12, 10), copper, -2.66, 1.20, -1.88, false).scale.set(1.0, 0.85, 1.0);
+  const potRim = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.012, 6, 12), iron);
+  potRim.rotation.x = Math.PI / 2; potRim.position.set(-2.66, 1.285, -1.88); g.add(potRim);
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 3 - r; i++) {
+    cyl(0.042, 0.045, 0.34, timber, -2.14 + i * 0.095 + r * 0.048, 0.695 + r * 0.078, -1.36, 7).rotation.x = Math.PI / 2;
+  }
+  cyl(0.010, 0.012, 0.66, iron, -2.26, 0.94, -1.40, 6).rotation.set(-0.14, 0, 0.22);
 
   // Parohy nad krbem (lovecká trofej na komíně)
-  box(0.32, 0.42, 0.05, darkWood, -2.83, 2.52, -1.61);
+  box(0.32, 0.42, 0.05, darkWood, -2.66, 2.66, -1.72);
   for (const s of [-1, 1]) {
-    const h = cyl(0.015, 0.025, 0.36, foamMat, -2.83 + s * 0.14, 2.66, -1.52, 7);
+    const h = cyl(0.015, 0.025, 0.36, foamMat, -2.66 + s * 0.14, 2.80, -1.63, 7);
     h.rotation.z = -s * 0.65; h.rotation.x = 0.35;
   }
 
@@ -2246,9 +2411,9 @@ function createPubGroup() {
 
   const pubLight = new THREE.PointLight(0xffad48, 2.0, 16); pubLight.position.set(0.2, 2.38, 0.25); g.add(pubLight);
   const porchLight = new THREE.PointLight(0xffb552, 1.3, 12); porchLight.position.set(-0.6, 2.35, 3.85); g.add(porchLight);
-  const hearthLight = new THREE.PointLight(0xff6b22, 1.4, 8); hearthLight.position.set(-2.3, 1.15, -1.25); g.add(hearthLight);
+  const hearthLight = new THREE.PointLight(0xff6b22, 1.4, 10); hearthLight.position.set(-2.66, 1.05, -1.78); g.add(hearthLight);
 
-  return { group: g, windowMat, pubLight, porchLight, hearthLight, flames, innkeeper, ikTorso: torso, ikHead: headGroup, ikRightArm: rightArm, ikLeftArm: leftArm, ikEyes };
+  return { group: g, windowMat, pubLight, porchLight, hearthLight, flames, sparks, innkeeper, ikTorso: torso, ikHead: headGroup, ikRightArm: rightArm, ikLeftArm: leftArm, ikEyes };
 }
 
 const cabinObj = createCabinGroup(); scene.add(cabinObj.group);
@@ -2363,6 +2528,47 @@ function makeDeerMesh() {
   });
   return { group: g, legs, antlers, neckPivot, neckTarget: 0 };
 }
+const boarCoat = fur(0x3a2e26), boarMane = fur(0x231b16), boarDark = lam(0x16110e), boarTusk = lam(0xefe6cf);
+function makeBoarMesh() {
+  const g = new THREE.Group();
+  part([
+    loft([[-0.50, 0.50, 0.01, 0.01], [-0.42, 0.52, 0.21, 0.17], [-0.18, 0.54, 0.28, 0.21], [0.12, 0.57, 0.30, 0.22], [0.34, 0.58, 0.24, 0.18], [0.43, 0.56, 0.01, 0.01]], 0.10),
+  ], boarCoat, g);
+  part([loft([[-0.36, 0.72, 0.02, 0.02], [-0.12, 0.77, 0.09, 0.06], [0.18, 0.80, 0.10, 0.07], [0.34, 0.76, 0.05, 0.04], [0.40, 0.72, 0.01, 0.01]], 0.18)], boarMane, g);
+  const tail = new THREE.Group(); tail.position.set(-0.48, 0.54, 0); g.add(tail);
+  part([bone([0, 0, 0], [-0.11, -0.14, 0], 0.018, 0.008), oval(-0.12, -0.16, 0, 0.024, 0.032, 0.022)], boarMane, tail);
+
+  const headPivot = new THREE.Group(); headPivot.position.set(0.36, 0.56, 0); g.add(headPivot);
+  const headGeos = [
+    loft([[-0.06, 0.01, 0.12, 0.10], [0.08, 0.02, 0.16, 0.14], [0.22, -0.02, 0.12, 0.10], [0.35, -0.07, 0.075, 0.068], [0.42, -0.09, 0.055, 0.052]])
+  ];
+  part(headGeos, boarCoat, headPivot);
+  part([-1, 1].map(s => oval(0.06, 0.17, s * 0.10, 0.032, 0.075, 0.022).rotateX(s * 0.45).rotateZ(-0.2)), boarMane, headPivot);
+  part([
+    oval(0.42, -0.09, 0, 0.020, 0.052, 0.048),
+    oval(0.19, 0.04, 0.11, 0.016, 0.015, 0.012),
+    oval(0.19, 0.04, -0.11, 0.016, 0.015, 0.012)
+  ], boarDark, headPivot);
+  const tusks = [];
+  for (const s of [-1, 1]) {
+    tusks.push(
+      bone([0.28, -0.09, s * 0.055], [0.36, -0.03, s * 0.095], 0.014, 0.010),
+      bone([0.36, -0.03, s * 0.095], [0.33, 0.05, s * 0.105], 0.010, 0.002)
+    );
+  }
+  part(tusks, boarTusk, headPivot);
+
+  const legs = [[0.24, 0.13, false], [0.24, -0.13, false], [-0.28, 0.12, true], [-0.28, -0.12, true]].map(([x, z, hind]) => {
+    const hip = new THREE.Group(); hip.position.set(x, 0.42, z); g.add(hip);
+    const kx = hind ? -0.05 : 0.02;
+    part([loft([[0, 0.08, 0.03, 0.03], [0, -0.02, hind ? 0.09 : 0.075, 0.065], [kx, -0.20, 0.048, 0.045]])], boarCoat, hip);
+    const knee = new THREE.Group(); knee.position.set(kx, -0.20, 0); hip.add(knee);
+    part([bone([0, 0, 0], [-kx * 0.4, -0.18, 0], 0.042, 0.030)], boarCoat, knee);
+    part([bone([-kx * 0.4, -0.16, 0], [-kx * 0.4 + 0.015, -0.22, 0], 0.032, 0.038)], boarDark, knee);
+    hip.userData = { knee, hind }; return hip;
+  });
+  return { group: g, legs, headPivot, headTarget: 0, tail };
+}
 const sqFur = fur(0xb85422), sqBelly = fur(0xecd8bc), sqDark = lam(0x140d0a);
 function makeSquirrelMesh() {
   const g = new THREE.Group();
@@ -2396,6 +2602,10 @@ function pickSafeDeerTarget(homeX, homeZ, rngSeed) {
 }
 
 const deerList = Array.from({ length: 6 }, (_, i) => { const d = makeDeerMesh(); d.antlers.visible = i % 2 === 0; scene.add(d.group); return { ...d, homeX: 0, homeZ: 0, x: 0, z: 0, targetX: 0, targetZ: 0, yaw: 0, state: 'graze', stateTimer: 1.5 + i * 0.7, speed: 1.15 + (i % 3) * 0.25, stridePhase: i * 1.4, initialized: false }; });
+const boarList = Array.from({ length: 4 }, (_, i) => {
+  const b = makeBoarMesh(); scene.add(b.group);
+  return { ...b, homeX: 0, homeZ: 0, x: 0, z: 0, targetX: 0, targetZ: 0, yaw: 0, state: 'root', stateTimer: 1.5 + i * 0.8, speed: 1.35 + (i % 2) * 0.15, stridePhase: i * 1.1, warnCooldown: 0, circleAngle: 0, initialized: false };
+});
 const squirrelList = Array.from({ length: 8 }, (_, i) => { const s = makeSquirrelMesh(); scene.add(s.group); return { ...s, anchorX: 0, anchorZ: 0, x: 0, z: 0, targetX: 0, targetZ: 0, yaw: 0, state: 'pause', timer: 0.6 + i * 0.3, hopProgress: 0, startX: 0, startZ: 0, initialized: false }; });
 const birdList = Array.from({ length: 14 }, (_, i) => { const b = makeBirdMesh(); scene.add(b.group); return { ...b, seed: i * 13.9 + 8.7, centerX: 0, centerZ: 0, rx: 12 + (i % 4) * 6, rz: 18 + (i % 5) * 7, phase: i * 0.85, heightOffset: 7.5 + (i % 4) * 2.5, speed: 0.14 + (i % 3) * 0.05, flapSpeed: 9 + (i % 4) * 2.5, prevX: 0, prevZ: 0, initialized: false }; });
 
@@ -2597,6 +2807,19 @@ function rebuildWorld(centerX, centerZ) {
   treeColliders = colliders;
   for (let i = 0; i < squirrelList.length; i++) { const sq = squirrelList[i], anchor = anchors[i % Math.max(anchors.length, 1)], ax = anchor ? anchor.x : centerX + (i - 4) * 4, az = anchor ? anchor.z : centerZ + 8; if (!sq.initialized || Math.hypot(sq.anchorX - centerX, sq.anchorZ - centerZ) > 42) { sq.anchorX = ax; sq.anchorZ = az; sq.x = ax + 1.1; sq.z = az + 0.6; sq.startX = sq.x; sq.startZ = sq.z; sq.targetX = ax - 1.2; sq.targetZ = az + 1.0; sq.initialized = true; } }
   for (let i = 0; i < deerList.length; i++) { const d = deerList[i], herdId = Math.floor(i / 3), zBand = Math.floor((centerZ + 18) / 28) * 28 + herdId * 28, side = herdId % 2 === 0 ? 1 : -1; if (!d.initialized || Math.hypot(d.homeZ - zBand) > 36) { d.homeX = pathX(zBand) + side * 11.5; d.homeZ = zBand + (i % 3) * 3.2; d.x = d.homeX + (i - 2) * 1.4; d.z = d.homeZ; const t = pickSafeDeerTarget(d.homeX, d.homeZ, i * 19.3 + state.seed); d.targetX = t.x; d.targetZ = t.z; d.initialized = true; } }
+  for (let i = 0; i < boarList.length; i++) {
+    const b = boarList[i], zBand = Math.floor((centerZ + 22) / 36) * 36 + i * 36, side = i % 2 === 0 ? 1 : -1;
+    if (!b.initialized || Math.hypot(b.homeZ - zBand) > 48) {
+      let bz = zBand + 6 + (i % 2) * 5, bx = pathX(bz) + side * (12.5 + (i % 2) * 4);
+      for (let att = 0; att < 6; att++) {
+        if (streamDist(bx, bz) >= 3.0 && clearingInfluence(bx, bz) <= 0.15 && !(centerX === 0 && centerZ === 0 && Math.hypot(bx, bz) < 16)) break;
+        bz += 8; bx = pathX(bz) + side * (12.5 + (i % 2) * 4);
+      }
+      b.homeX = bx; b.homeZ = bz; b.x = bx; b.z = bz;
+      const t = pickSafeDeerTarget(bx, bz, i * 31.7 + state.seed); b.targetX = t.x; b.targetZ = t.z;
+      b.state = 'root'; b.stateTimer = 1.5 + i * 0.7; b.warnCooldown = 0; b.initialized = true;
+    }
+  }
   for (let i = 0; i < birdList.length; i++) { const b = birdList[i]; if (!b.initialized || Math.hypot(b.centerZ - centerZ) > 55) { b.centerX = centerX + ((i % 3) - 1) * 14; b.centerZ = centerZ + 16 + (i % 4) * 10; b.initialized = true; } }
   lastBuildCenterX = snapX; lastBuildCenterZ = snapZ; lastBuildSeed = state.seed; lastBuildDensity = state.density;
 }
@@ -2737,8 +2960,9 @@ function pubBlocked(x, z) {
   if (ax < 0.58 && lz >= 2.15 && lz <= 2.85) return false;
   // Obvodové stěny hospody
   if (ax > 3.1 || lz < -2.2 || lz > 2.15) return true;
-  // Výčepní pult (vpravo vzadu) a vnitřní stůl (vlevo)
+  // Výčepní pult (vpravo vzadu), krb (vlevo vzadu) a vnitřní stůl (vlevo)
   if (lx > 0.4 && lx < 3.2 && lz > -2.2 && lz < -0.35) return true;
+  if (lx < -1.85 && lz < -1.05) return true;
   if (lx < -0.85 && lx > -2.65 && lz > -0.15 && lz < 1.55) return true;
   return false;
 }
@@ -2756,6 +2980,25 @@ function throwMushroom() {
   projectiles.push({ g, v: dir.multiplyScalar(16).add(new THREE.Vector3(0, 2.5, 0)), life: 4 });
 }
 function scareDeer(d, fx, fz) { d.state = 'flee'; d.stateTimer = 4; const l = Math.hypot(d.x - fx, d.z - fz) || 1; d.fleeX = (d.x - fx) / l; d.fleeZ = (d.z - fz) / l; }
+function playBoarGrunt(angry = false) {
+  if (!audioOn || !audioCtx) return;
+  const now = audioCtx.currentTime, dur = angry ? 0.28 : 0.18;
+  const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(angry ? 135 : 105, now);
+  osc.frequency.exponentialRampToValueAtTime(angry ? 72 : 64, now + dur);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.linearRampToValueAtTime(angry ? 0.11 : 0.065, now + 0.025);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+  const lp = audioCtx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = angry ? 420 : 310;
+  osc.connect(lp); lp.connect(g); g.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + dur + 0.02);
+  const len = Math.floor(audioCtx.sampleRate * dur * 0.7), buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const src = audioCtx.createBufferSource(); src.buffer = buf;
+  const ng = audioCtx.createGain(); ng.gain.setValueAtTime(angry ? 0.05 : 0.03, now);
+  src.connect(lp); lp.connect(ng); ng.connect(audioCtx.destination); src.start(now);
+}
 function scareSquirrel(q, fx, fz) {
   const l = Math.hypot(q.x - fx, q.z - fz) || 1; q.anchorX = q.x + (q.x - fx) / l * 6; q.anchorZ = q.z + (q.z - fz) / l * 6;
   q.startX = q.x; q.startZ = q.z; q.targetX = q.anchorX; q.targetZ = q.anchorZ; q.hopProgress = 0; q.rate = 1.5; q.state = 'hop'; q.yaw = Math.atan2(-(q.targetZ - q.startZ), q.targetX - q.startX);
@@ -2767,16 +3010,111 @@ function updateProjectiles(dt) {
     let dead = p.life <= 0 || pos.y < terrainH(pos.x, pos.z) + 0.04;
     if (!dead) for (const c of treeColliders) { const dx = pos.x - c.x, dz = pos.z - c.z; if (dx * dx + dz * dz < c.r * c.r && pos.y < 8) { dead = true; break; } }
     if (!dead) for (const d of deerList) { const gy = terrainH(d.x, d.z); if (d.initialized && Math.hypot(pos.x - d.x, pos.z - d.z) < 0.95 && pos.y > gy && pos.y < gy + 1.9) { scareDeer(d, state.x, state.z); dead = true; showToast('The deer ran away!'); break; } }
+    if (!dead) for (const b of boarList) { const gy = terrainH(b.x, b.z); if (b.initialized && Math.hypot(pos.x - b.x, pos.z - b.z) < 0.95 && pos.y > gy && pos.y < gy + 1.3) { b.state = 'retreat'; b.stateTimer = 6.0; b.warnCooldown = 5.0; playBoarGrunt(false); dead = true; showToast('You startled the boar with a mushroom!'); break; } }
     if (!dead) for (const q of squirrelList) { if (q.initialized && Math.hypot(pos.x - q.x, pos.z - q.z) < 0.6 && pos.y < terrainH(q.x, q.z) + 0.8) { scareSquirrel(q, state.x, state.z); dead = true; showToast('The squirrel scurried off!'); break; } }
     if (dead) { scene.remove(p.g); projectiles.splice(i, 1); }
   }
 }
+const btnClimb = document.getElementById('btn-climb');
+const climb = { active: false, tree: null, height: 0, targetHeight: 0, angle: 0 };
+let boarHitTimer = 0;
+function updateClimbBtn() {
+  btnClimb.textContent = climb.active ? 'Climb Down (C / Space)' : 'Climb Tree (C / Space)';
+  btnClimb.classList.toggle('active', climb.active);
+}
+function resetClimb() {
+  climb.active = false; climb.tree = null; climb.height = 0; climb.targetHeight = 0;
+  updateClimbBtn();
+}
+function findNearestTree(maxDist = 3.2) {
+  let best = null, bestD = Infinity;
+  for (let i = 0; i < treeColliders.length; i++) {
+    const c = treeColliders[i];
+    if (c.r < 0.22) continue;
+    const d = Math.hypot(state.x - c.x, state.z - c.z) - c.r;
+    if (d <= maxDist && d < bestD) { bestD = d; best = { tree: c, dist: Math.max(0, d) }; }
+  }
+  return best;
+}
+function isBoarThreat() {
+  return boarList.some(b => b.initialized && (b.state === 'warn' || b.state === 'charge' || b.state === 'circleTree'));
+}
+function climbDown() {
+  if (!climb.active && climb.height <= 0) return;
+  const t = climb.tree;
+  climb.active = false; climb.targetHeight = 0;
+  if (t) {
+    const r = t.r + 0.65;
+    const [rx, rz] = resolveCollisions(t.x + Math.cos(climb.angle) * r, t.z + Math.sin(climb.angle) * r, true);
+    state.x = rx; state.z = rz;
+  }
+  updateClimbBtn();
+  showToast('Climbed down from the tree');
+}
+function climbNearestTree() {
+  if (climb.active) { climbDown(); return; }
+  const [clx, clz] = cabinLocal(state.x, state.z), [plx, plz] = pubLocal(state.x, state.z);
+  if ((Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95) || (Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45)) {
+    showToast('Go outside near a tree to climb'); return;
+  }
+  const found = findNearestTree(isBoarThreat() ? 3.6 : 3.0);
+  if (!found) { showToast('Get closer to a tree to climb it!'); return; }
+  setAutoPath(false);
+  const t = found.tree;
+  climb.active = true; climb.tree = t;
+  climb.angle = Math.atan2(state.z - t.z, state.x - t.x);
+  climb.height = Math.max(0, climb.height);
+  climb.targetHeight = 3.8;
+  const r = t.r + 0.48;
+  state.x = t.x + Math.cos(climb.angle) * r;
+  state.z = t.z + Math.sin(climb.angle) * r;
+  triggerStepSound(1.3);
+  updateClimbBtn();
+  showToast('Climbed up the tree! Safe from boars — press C / Space to climb down.');
+}
+const blackoutEl = document.getElementById('blackout'), blackoutMsgEl = document.getElementById('blackout-msg');
+const knockout = { phase: 'none', timer: 0, rollDir: 1, reason: 'injury', wakeMsgShown: false };
+function resetKnockout() {
+  knockout.phase = 'none'; knockout.timer = 0; knockout.wakeMsgShown = false;
+  blackoutEl.style.opacity = '0'; blackoutMsgEl.textContent = '';
+}
+function triggerKnockout(reason = 'injury') {
+  if (knockout.phase !== 'none') return;
+  resetClimb(); closePubMenu(); setAutoPath(false);
+  for (const k in keys) keys[k] = false;
+  knockout.reason = reason; knockout.wakeMsgShown = false;
+  knockout.phase = 'fall'; knockout.timer = 1.8; knockout.rollDir = Math.random() < 0.5 ? 1 : -1;
+  blackoutMsgEl.textContent = reason === 'thirst'
+    ? 'You collapsed from dehydration...'
+    : 'You collapsed from wild boar injuries...';
+  updateStatusHUD();
+}
+function wakeUpInPub() {
+  const pcl = getPubClearingInfo(state.z), pubX = pcl.cx + pcl.side * 2.2, pubZ = pcl.cz;
+  rebuildWorld(pubX, pubZ);
+  const g = pubObj.group, th = g.rotation.y, c = Math.cos(th), sn = Math.sin(th);
+  const lx = 0.0, lz = 0.65;
+  state.x = g.position.x + lx * c + lz * sn;
+  state.z = g.position.z - lx * sn + lz * c;
+  const dlx = 1.95 - lx, dlz = -1.58 - lz;
+  const wx = dlx * c + dlz * sn, wz = -dlx * sn + dlz * c;
+  state.yaw = state.targetYaw = Math.atan2(-wx, -wz);
+  state.pitch = state.targetPitch = 0.02;
+  state.camY = undefined;
+  playerStatus.injury = Math.min(playerStatus.injury, 25);
+  playerStatus.thirst = Math.min(playerStatus.thirst, 30);
+  pubState.drunk = 0; pubState.dream = 0;
+  updateStatusHUD();
+  for (const b of boarList) { b.state = 'retreat'; b.stateTimer = 5.0; b.warnCooldown = 8.0; }
+}
 function goToCabin() {
+  resetKnockout(); resetClimb();
   const g = cabinObj.group, th = g.rotation.y; setAutoPath(false);
   state.x = g.position.x + 4.6 * Math.sin(th); state.z = g.position.z + 4.6 * Math.cos(th); state.yaw = state.targetYaw = th; state.pitch = state.targetPitch = 0; state.camY = undefined;
   showToast('At the cabin door — walk inside (W)');
 }
 function goToPub() {
+  resetKnockout(); resetClimb();
   const g = pubObj.group, th = g.rotation.y; setAutoPath(false);
   state.x = g.position.x + 6.9 * Math.sin(th); state.z = g.position.z + 6.9 * Math.cos(th); state.yaw = state.targetYaw = th; state.pitch = state.targetPitch = 0.04; state.camY = undefined;
   showToast('At The Clearing Pub — head inside to the bar (W)');
@@ -2814,13 +3152,13 @@ function hideHeldItems() {
 }
 
 const PUB_BEERS = [
-  { id: 'desitka', key: '1', kind: 'drink', name: 'Forest Light 10° (0.3 L)', desc: 'Crisp, refreshing spring-water beer. Slightly boosts walking speed.', cost: 2, currency: 'edible', color: 0xeeb838, drunk: 0.25, dream: 0, msg: 'Cheers! Forest Light hits the spot.' },
-  { id: 'lezak', key: '2', kind: 'drink', name: 'Golden Lager 12° (0.5 L)', desc: 'Rich draft lager with thick foam. Brings warm spirits.', cost: 3, currency: 'edible', color: 0xdf921e, drunk: 0.45, dream: 0, msg: 'Proper pint! The innkeeper pours a great glass.' },
-  { id: 'special', key: '3', kind: 'drink', name: 'Dark Woodland Special (0.5 L)', desc: 'Strong honey dark ale for seasoned foragers. Packs a punch!', cost: 5, currency: 'edible', color: 0x5c2b12, drunk: 0.85, dream: 0, msg: 'Dark Special warms both heart and boots!' },
-  { id: 'muchomurak', key: '4', kind: 'drink', name: 'Forbidden Amanita Brew (0.3 L)', desc: 'Secret potion brewed from fly agarics. Dreamy, colorful forest!', cost: 2, currency: 'much', color: 0xd9386a, drunk: 0.65, dream: 1.0, msg: 'Bold sip! The forest shimmers in magical colors...' },
-  { id: 'precliky', key: '5', kind: 'pretzel', name: 'Salted Pretzels', desc: 'Warm, crispy salted pretzels fresh from the oven. Settles your stomach and cuts tipsiness.', cost: 3, currency: 'any', drunk: -0.35, dream: 0, sugar: 0, msg: 'Crunchy and salty! Fresh pub pretzels hit the spot.' },
-  { id: 'lizatko', key: '6', kind: 'lollipop', name: 'Forest Lollipop', desc: 'Sweet berry-swirl lollipop on a stick. Gives a cheerful sugar rush (+22% walk speed)!', cost: 5, currency: 'any', drunk: 0, dream: 0, sugar: 25, msg: 'Sweet berry lollipop! Sugar rush boosts your stride!' },
-  { id: 'voda', key: '7', kind: 'drink', name: 'Spring Water (0.5 L)', desc: 'Pure forest spring water to sober up.', cost: 0, currency: 'free', color: 0xc8eef8, drunk: -10, dream: -10, msg: 'Fresh spring water — clear head again!' }
+  { id: 'desitka', key: '1', kind: 'drink', name: 'Forest Light 10° (0.3 L)', desc: 'Crisp spring-water beer. Quenches thirst (-35%) and heals minor boar bruises (-25% injury).', cost: 2, currency: 'edible', color: 0xeeb838, drunk: 0.32, dream: 0, thirst: 35, heal: 25, msg: 'Cheers! Forest Light refreshes you.' },
+  { id: 'lezak', key: '2', kind: 'drink', name: 'Golden Lager 12° (0.5 L)', desc: 'Rich draft lager with thick foam. Quenches thirst (-45%) and heals boar injuries (-35%).', cost: 3, currency: 'edible', color: 0xdf921e, drunk: 0.50, dream: 0, thirst: 45, heal: 35, msg: 'Proper pint! Warm spirits and fresh strength.' },
+  { id: 'special', key: '3', kind: 'drink', name: 'Dark Woodland Special (0.5 L)', desc: 'Strong honey dark ale (-40% thirst, -55% injury). Careful — easy to overdo it!', cost: 5, currency: 'edible', color: 0x5c2b12, drunk: 0.85, dream: 0, thirst: 40, heal: 55, msg: 'Dark Special warms both heart and boots!' },
+  { id: 'muchomurak', key: '4', kind: 'drink', name: 'Forbidden Amanita Brew (0.3 L)', desc: 'Secret potion brewed from fly agarics (-25% thirst, -45% injury). Dreamy forest!', cost: 2, currency: 'much', color: 0xd9386a, drunk: 0.70, dream: 1.0, thirst: 25, heal: 45, msg: 'Bold sip! The forest shimmers in magical colors...' },
+  { id: 'precliky', key: '5', kind: 'pretzel', name: 'Salted Pretzels', desc: 'Warm, crispy salted pretzels. Steadies a dizzy walk, though slightly salty (+12% thirst).', cost: 3, currency: 'any', drunk: -0.35, dream: 0, thirst: -12, heal: 0, sugar: 0, msg: 'Crunchy and salty! Fresh pub pretzels steady your feet.' },
+  { id: 'lizatko', key: '6', kind: 'lollipop', name: 'Forest Lollipop', desc: 'Sweet berry-swirl lollipop on a stick. Gives a cheerful sugar rush (+22% walk speed)!', cost: 5, currency: 'any', drunk: 0, dream: 0, thirst: 5, heal: 5, sugar: 25, msg: 'Sweet berry lollipop! Sugar rush boosts your stride!' },
+  { id: 'voda', key: '7', kind: 'drink', name: 'Spring Water (0.5 L)', desc: 'Pure forest spring water to sober up and quench thirst (-50%).', cost: 0, currency: 'free', color: 0xc8eef8, drunk: -10, dream: -10, thirst: 50, heal: 0, msg: 'Fresh spring water — clear head and quenched thirst!' }
 ];
 
 function spendEdiblePoints(cost) {
@@ -2877,7 +3215,9 @@ function playSnackSound(kind) {
 }
 function soberUp() {
   pubState.drunk = 0; pubState.dream = 0; pubState.mugTimer = 0; pubState.heldType = null; hideHeldItems();
-  showToast('Fresh spring water — clear head again!');
+  playerStatus.thirst = Math.max(0, playerStatus.thirst - 50);
+  updateStatusHUD();
+  showToast('Fresh spring water — clear head and quenched thirst!');
   if (pubState.menuOpen) renderPubMenu();
 }
 function buyBeer(beer) {
@@ -2892,6 +3232,11 @@ function buyBeer(beer) {
     if (getTotalMushrooms() < beer.cost) { showToast(`You need ${beer.cost} mushrooms of any kind!`); return; }
     spendAnyMushrooms(beer.cost);
   }
+  const wasStaggering = pubState.drunk >= 0.85;
+  if (beer.thirst) playerStatus.thirst = THREE.MathUtils.clamp(playerStatus.thirst - beer.thirst, 0, 100);
+  const healed = beer.heal > 0 ? Math.min(playerStatus.injury, beer.heal) : 0;
+  if (healed > 0) playerStatus.injury = Math.max(0, playerStatus.injury - healed);
+
   if (beer.kind === 'pretzel' || beer.kind === 'lollipop') {
     pubState.snacks++;
     if (beer.drunk < 0) pubState.drunk = Math.max(0, pubState.drunk + beer.drunk);
@@ -2904,7 +3249,7 @@ function buyBeer(beer) {
     playSnackSound(beer.kind);
   } else {
     pubState.beers++;
-    pubState.drunk = Math.min(2.2, pubState.drunk + beer.drunk);
+    pubState.drunk = Math.min(2.4, pubState.drunk + beer.drunk);
     if (beer.dream > 0) pubState.dream = Math.min(1.5, pubState.dream + beer.dream);
     pubState.heldType = 'mug';
     pubState.sipTimer = 1.6;
@@ -2915,7 +3260,11 @@ function buyBeer(beer) {
     playPubClink();
   }
   updateBasketUI();
-  showToast(beer.msg);
+  if (!wasStaggering && pubState.drunk >= 0.85) {
+    showToast('Whoa... too many beers! You start staggering — drink water or eat pretzels to steady yourself!');
+  } else {
+    showToast(healed > 0 ? `${beer.msg} (-${Math.round(healed)}% injury)` : beer.msg);
+  }
 }
 function depositEdibleMushrooms() {
   const gained = basket.hrib * 2 + basket.liska;
@@ -2949,7 +3298,7 @@ function renderPubMenu() {
     if (beer.currency === 'edible') { canBuy = pts >= beer.cost; label = `Buy (${beer.cost} pts)`; }
     else if (beer.currency === 'much') { canBuy = basket.muchomurka >= beer.cost; label = `Buy (${beer.cost} F)`; }
     else if (beer.currency === 'any') { canBuy = totalMush >= beer.cost; label = `Buy (${beer.cost} mushrooms)`; }
-    else { canBuy = pubState.drunk > 0.02 || pubState.dream > 0.02; }
+    else { canBuy = pubState.drunk > 0.02 || pubState.dream > 0.02 || playerStatus.thirst > 5; }
     btn.textContent = label; btn.disabled = !canBuy;
     btn.addEventListener('click', () => buyBeer(beer));
     row.append(info, btn);
@@ -2972,6 +3321,7 @@ function closePubMenu() {
 
 const keys = {};
 window.addEventListener('keydown', e => {
+  if (knockout.phase !== 'none') return;
   if (pubState.menuOpen) {
     if (e.code === 'Escape' || e.code === 'KeyE') { e.preventDefault(); closePubMenu(); return; }
     const b = PUB_BEERS.find(x => `Digit${x.key}` === e.code || `Numpad${x.key}` === e.code);
@@ -2980,8 +3330,14 @@ window.addEventListener('keydown', e => {
   }
   keys[e.code] = true;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) setAutoPath(false);
-  if (e.code === 'KeyE') { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); }
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code) && !climb.active) setAutoPath(false);
+  if ((e.code === 'KeyC' || e.code === 'Space') && !e.repeat) { e.preventDefault(); climbNearestTree(); return; }
+  if (e.code === 'KeyE') {
+    const m = findAimedMushroom();
+    if (m) collectMushroom(m);
+    else if (isAtPubBar()) openPubMenu();
+    else if ((isBoarThreat() && findNearestTree(3.6)) || findNearestTree(2.4)) climbNearestTree();
+  }
   if (e.code === 'KeyF' && !e.repeat) throwMushroom();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
@@ -2992,16 +3348,16 @@ btnMode.addEventListener('click', () => { setAutoPath(!state.autoPath); if (stat
 
 const btnPointer = document.getElementById('btn-pointer');
 let pointerLocked = false, activePointerId = null, lastX = 0, lastY = 0, downX = 0, downY = 0;
-function applyLookDelta(dx, dy) { if (pubState.menuOpen) return; const sens = pointerLocked ? 0.0024 : 0.0042; state.targetYaw -= dx * sens; state.targetPitch = Math.max(-0.78, Math.min(0.88, state.targetPitch - dy * sens)); }
+function applyLookDelta(dx, dy) { if (pubState.menuOpen || knockout.phase !== 'none') return; const sens = pointerLocked ? 0.0024 : 0.0042; state.targetYaw -= dx * sens; state.targetPitch = Math.max(-0.78, Math.min(0.88, state.targetPitch - dy * sens)); }
 btnPointer.addEventListener('click', () => { if (document.pointerLockElement === canvas) document.exitPointerLock(); else if (canvas.requestPointerLock) canvas.requestPointerLock(); });
 document.addEventListener('pointerlockchange', () => { pointerLocked = document.pointerLockElement === canvas; btnPointer.textContent = pointerLocked ? 'Lock Mouse: ON' : 'Lock Mouse: OFF'; btnPointer.classList.toggle('active', pointerLocked); canvas.classList.toggle('locked', pointerLocked); canvas.classList.remove('dragging'); activePointerId = null; });
-canvas.addEventListener('pointerdown', e => { if (pubState.menuOpen || activePointerId !== null) return; downX = e.clientX; downY = e.clientY; if (pointerLocked) { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); return; } activePointerId = e.pointerId; lastX = e.clientX; lastY = e.clientY; canvas.classList.add('dragging'); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
+canvas.addEventListener('pointerdown', e => { if (pubState.menuOpen || knockout.phase !== 'none' || activePointerId !== null) return; downX = e.clientX; downY = e.clientY; if (pointerLocked) { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); return; } activePointerId = e.pointerId; lastX = e.clientX; lastY = e.clientY; canvas.classList.add('dragging'); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
 function handlePointerMove(e) { if (pointerLocked) { applyLookDelta(e.movementX || 0, e.movementY || 0); return; } if (activePointerId === null || e.pointerId !== activePointerId) return; applyLookDelta(e.clientX - lastX, e.clientY - lastY); lastX = e.clientX; lastY = e.clientY; }
-function handlePointerEnd(e) { if (pointerLocked) return; if (activePointerId !== null && (!e || e.pointerId === activePointerId)) { const moved = Math.hypot((e?.clientX ?? downX) - downX, (e?.clientY ?? downY) - downY); activePointerId = null; canvas.classList.remove('dragging'); if (moved < (isTouch ? 12 : 6)) { const m = (isTouch && e?.clientX !== undefined && findAimedMushroom(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) || findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); } } }
+function handlePointerEnd(e) { if (pointerLocked) return; if (activePointerId !== null && (!e || e.pointerId === activePointerId)) { const moved = Math.hypot((e?.clientX ?? downX) - downX, (e?.clientY ?? downY) - downY); activePointerId = null; canvas.classList.remove('dragging'); if (knockout.phase !== 'none') return; if (moved < (isTouch ? 12 : 6)) { const m = (isTouch && e?.clientX !== undefined && findAimedMushroom(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) || findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); } } }
 canvas.addEventListener('pointermove', handlePointerMove); window.addEventListener('pointermove', handlePointerMove); canvas.addEventListener('pointerup', handlePointerEnd); canvas.addEventListener('pointercancel', handlePointerEnd); window.addEventListener('pointerup', handlePointerEnd); window.addEventListener('blur', () => { activePointerId = null; canvas.classList.remove('dragging'); });
-canvas.addEventListener('dblclick', () => { if (isTouch) return; state.x = pathX(state.z); setAutoPath(true); state.targetPitch = 0.03; });
+canvas.addEventListener('dblclick', () => { if (isTouch) return; resetClimb(); state.x = pathX(state.z); setAutoPath(true); state.targetPitch = 0.03; });
 
-document.getElementById('btn-collect').addEventListener('click', () => { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); else showToast('Aim at a mushroom within 4.2 m or head to the bar'); });
+document.getElementById('btn-collect').addEventListener('click', () => { const m = findAimedMushroom(); if (m) collectMushroom(m); else if (isAtPubBar()) openPubMenu(); else if ((isBoarThreat() && findNearestTree(3.6)) || findNearestTree(2.4)) climbNearestTree(); else showToast('Aim at a mushroom within 4.2 m or head to the bar'); });
 document.getElementById('btn-pub-close').addEventListener('click', closePubMenu);
 document.getElementById('btn-pub-deposit').addEventListener('click', depositEdibleMushrooms);
 pubModal.addEventListener('click', e => { if (e.target === pubModal) closePubMenu(); });
@@ -3028,6 +3384,7 @@ for (const id of ['btn-throw', 'throw']) document.getElementById(id).addEventLis
 document.getElementById('btn-door').addEventListener('click', goToCabin);
 document.getElementById('btn-pub').addEventListener('click', goToPub);
 document.getElementById('btn-sober').addEventListener('click', soberUp);
+btnClimb.addEventListener('click', climbNearestTree);
 if (isTouch) { document.body.classList.add('touch'); ui.classList.add('collapsed'); }
 
 const dayLabels = ['Dawn', 'Morning', 'Noon', 'Afternoon', 'Golden Hour', 'Dusk', 'Night'];
@@ -3036,7 +3393,7 @@ document.getElementById('speed').addEventListener('input', e => { state.speed = 
 document.getElementById('fog').addEventListener('input', e => { state.fogDensity = parseFloat(e.target.value); document.getElementById('val-fog').textContent = Math.round(state.fogDensity * 100) + '%'; });
 document.getElementById('density').addEventListener('input', e => { state.density = parseFloat(e.target.value); document.getElementById('val-density').textContent = state.density < 0.5 ? 'Sparse' : state.density < 0.8 ? 'Medium' : 'Dense Woods'; });
 document.getElementById('scale').addEventListener('input', e => { state.scale = parseFloat(e.target.value); document.getElementById('val-scale').textContent = state.scale.toFixed(2) + '×'; resize(); });
-document.getElementById('btn-seed').addEventListener('click', () => { state.seed = Math.random() * 100; state.x = pathX(state.z); for (const d of deerList) d.initialized = false; for (const s of squirrelList) s.initialized = false; for (const b of birdList) b.initialized = false; rebuildWorld(state.x, state.z); });
+document.getElementById('btn-seed').addEventListener('click', () => { resetKnockout(); resetClimb(); state.seed = Math.random() * 100; state.x = pathX(state.z); for (const d of deerList) d.initialized = false; for (const b of boarList) b.initialized = false; for (const s of squirrelList) s.initialized = false; for (const b of birdList) b.initialized = false; rebuildWorld(state.x, state.z); });
 
 let audioCtx = null, audioOn = false, birdTimer = null, stepAccum = 0;
 const btnAudio = document.getElementById('btn-audio');
@@ -3052,17 +3409,114 @@ const cDaySky = new THREE.Color(0xa8c4a8), cSunsetSky = new THREE.Color(0xc98d6c
 let lastTime = performance.now(), frames = 0, fpsTime = lastTime;
 const fpsEl = document.getElementById('fps'), posBadge = document.getElementById('pos-badge');
 
-let needResize = false;
+let needResize = false, statusHudTime = lastTime;
 function animate(now) {
   const dt = Math.min((now - lastTime) * 0.001, 0.1), tSec = now * 0.001; lastTime = now;
+  const drunkOver = smoothstep(0.80, 2.0, pubState.drunk);
+  playerStatus.stumbleTimer -= dt;
+  if (playerStatus.stumbleTimer <= 0) {
+    playerStatus.stumbleTimer = 0.9 + Math.random() * 1.1;
+    playerStatus.stumbleDir = (Math.random() < 0.5 ? -1 : 1) * (0.65 + Math.random() * 0.55);
+  }
+  playerStatus.stumbleCur += (playerStatus.stumbleDir - playerStatus.stumbleCur) * Math.min(1, dt * 2.4);
+
   const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 2.0 : 1.0;
-  const beerBoost = (pubState.drunk > 0.05 ? 1.12 : 1.0) * (pubState.sugarTimer > 0.05 ? 1.22 : 1.0);
+  const drunkPace = pubState.drunk > 0.05 && pubState.drunk < 0.85 ? 1.10 : (drunkOver > 0 ? (1.0 - drunkOver * 0.18) * (1.0 + Math.sin(tSec * 3.7) * 0.28 * drunkOver) : 1.0);
+  const thirstSlow = playerStatus.thirst > 80 ? 0.86 : 1.0;
+  const injurySlow = playerStatus.injury > 60 ? 0.84 : 1.0;
+  const beerBoost = drunkPace * thirstSlow * injurySlow * (pubState.sugarTimer > 0.05 ? 1.22 : 1.0);
   let movedDist = 0;
-  if (!pubState.menuOpen) {
-    if (state.autoPath) { const dWalk = dt * 1.55 * state.speed * beerBoost; state.walk += dWalk; state.z = state.walk; state.x = pathX(state.z); state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0); movedDist = dWalk; }
-    else { const turnSpeed = 1.9 * dt; if (keys['ArrowLeft']) state.targetYaw += turnSpeed; if (keys['ArrowRight']) state.targetYaw -= turnSpeed; const fwdIn = (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0) - (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - joy.y; const strIn = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + joy.x; const moveSpeed = 4.2 * Math.max(state.speed, 0.7) * sprint * beerBoost * dt * (joy.id !== null ? Math.min(1, Math.hypot(joy.x, joy.y)) : 1); const fwdX = -Math.sin(state.yaw), fwdZ = -Math.cos(state.yaw), rightX = Math.cos(state.yaw), rightZ = -Math.sin(state.yaw); let vx = fwdX * fwdIn + rightX * strIn, vz = fwdZ * fwdIn + rightZ * strIn, vLen = Math.hypot(vx, vz); if (vLen > 0.001) { const [rx, rz] = resolveCollisions(state.x + (vx / vLen) * moveSpeed, state.z + (vz / vLen) * moveSpeed, true); movedDist = Math.hypot(rx - state.x, rz - state.z); state.x = rx; state.z = rz; } }
+  if (!pubState.menuOpen && knockout.phase === 'none') {
+    if (climb.active && climb.tree) {
+      const turnSpeed = 1.9 * dt;
+      if (keys['ArrowLeft']) state.targetYaw += turnSpeed;
+      if (keys['ArrowRight']) state.targetYaw -= turnSpeed;
+      const climbDir = (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0) - (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - joy.y;
+      climb.targetHeight = Math.max(0.2, Math.min(5.2, climb.targetHeight + climbDir * 3.2 * dt));
+      if (climb.targetHeight < 0.45 && climbDir < -0.1) { climbDown(); }
+      else {
+        climb.height += (climb.targetHeight - climb.height) * Math.min(1, dt * 5.2);
+        const r = climb.tree.r + 0.48;
+        state.x = climb.tree.x + Math.cos(climb.angle) * r;
+        state.z = climb.tree.z + Math.sin(climb.angle) * r;
+      }
+    } else {
+      if (climb.height > 0) climb.height = Math.max(0, climb.height - 6.0 * dt);
+      if (state.autoPath) {
+        const dWalk = dt * 1.55 * state.speed * beerBoost;
+        state.walk += dWalk; state.z = state.walk;
+        state.x = pathX(state.z) + Math.sin(tSec * 1.65) * 1.15 * drunkOver;
+        state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0);
+        movedDist = dWalk;
+      } else {
+        const turnSpeed = 1.9 * dt;
+        if (keys['ArrowLeft']) state.targetYaw += turnSpeed;
+        if (keys['ArrowRight']) state.targetYaw -= turnSpeed;
+        const fwdIn = (keys['ArrowUp'] || keys['KeyW'] ? 1 : 0) - (keys['ArrowDown'] || keys['KeyS'] ? 1 : 0) - joy.y;
+        const strIn = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0) + joy.x;
+        const moveSpeed = 4.2 * Math.max(state.speed, 0.7) * sprint * beerBoost * dt * (joy.id !== null ? Math.min(1, Math.hypot(joy.x, joy.y)) : 1);
+        const fwdX = -Math.sin(state.yaw), fwdZ = -Math.cos(state.yaw), rightX = Math.cos(state.yaw), rightZ = -Math.sin(state.yaw);
+        let vx = fwdX * fwdIn + rightX * strIn, vz = fwdZ * fwdIn + rightZ * strIn, vLen = Math.hypot(vx, vz);
+        if (vLen > 0.001) {
+          if (drunkOver > 0.01) {
+            const weave = (Math.sin(tSec * 2.1) * 0.55 + playerStatus.stumbleCur * 0.65) * drunkOver;
+            vx += rightX * weave * 0.85;
+            vz += rightZ * weave * 0.85;
+            vLen = Math.hypot(vx, vz);
+            state.targetYaw += Math.sin(tSec * 1.45 + playerStatus.stumbleCur) * 0.55 * drunkOver * dt;
+          }
+          const [rx, rz] = resolveCollisions(state.x + (vx / vLen) * moveSpeed, state.z + (vz / vLen) * moveSpeed, true);
+          movedDist = Math.hypot(rx - state.x, rz - state.z);
+          state.x = rx; state.z = rz;
+        }
+      }
+    }
+    const thirstRate = movedDist > 0.001 ? (sprint > 1.5 ? 0.55 : 0.24) : 0.08;
+    playerStatus.thirst = Math.min(100, playerStatus.thirst + thirstRate * dt);
+    if (playerStatus.thirst >= 100) triggerKnockout('thirst');
   }
   state.yaw += (state.targetYaw - state.yaw) * 0.35; state.pitch += (state.targetPitch - state.pitch) * 0.35;
+
+  let knockoutDrop = 0, knockoutRoll = 0, knockoutPitch = 0;
+  if (knockout.phase === 'fall') {
+    knockout.timer -= dt;
+    const p = 1 - Math.max(0, knockout.timer) / 1.8, ease = p * p * (3 - 2 * p);
+    knockoutDrop = ease * 1.32;
+    knockoutRoll = ease * 1.22 * knockout.rollDir;
+    knockoutPitch = ease * 0.25;
+    blackoutEl.style.opacity = smoothstep(0.25, 0.85, p).toFixed(3);
+    if (knockout.timer <= 0) {
+      wakeUpInPub();
+      knockout.phase = 'blackout';
+      knockout.timer = 2.8;
+    }
+  } else if (knockout.phase === 'blackout') {
+    knockout.timer -= dt;
+    blackoutEl.style.opacity = '1';
+    knockoutDrop = 1.0;
+    knockoutRoll = 0.45 * knockout.rollDir;
+    if (knockout.timer <= 1.2 && !knockout.wakeMsgShown) {
+      knockout.wakeMsgShown = true;
+      blackoutMsgEl.textContent = 'Waking up in The Clearing Pub...';
+    }
+    if (knockout.timer <= 0) {
+      knockout.phase = 'wake';
+      knockout.timer = 1.6;
+    }
+  } else if (knockout.phase === 'wake') {
+    knockout.timer -= dt;
+    const p = Math.max(0, knockout.timer) / 1.6, ease = p * p * (3 - 2 * p);
+    knockoutDrop = ease * 1.0;
+    knockoutRoll = ease * 0.45 * knockout.rollDir;
+    blackoutEl.style.opacity = smoothstep(0.15, 0.95, p).toFixed(3);
+    if (knockout.timer <= 0) {
+      const wasThirst = knockout.reason === 'thirst';
+      resetKnockout();
+      showToast(wasThirst
+        ? 'You woke up in The Clearing Pub! The innkeeper gave you some water — grab a beer to refresh yourself.'
+        : 'You woke up in The Clearing Pub! The innkeeper patched you up — grab a beer to fully recover.');
+    }
+  }
 
   pubState.drunk = Math.max(0, pubState.drunk - dt * 0.018);
   pubState.dream = Math.max(0, pubState.dream - dt * 0.065);
@@ -3081,17 +3535,38 @@ function animate(now) {
   stepAccum += movedDist; if (stepAccum > 1.75) { stepAccum = 0; triggerStepSound(sprint); }
   if (Math.hypot(state.x - lastBuildCenterX, state.z - lastBuildCenterZ) > 24 || state.seed !== lastBuildSeed || state.density !== lastBuildDensity) rebuildWorld(state.x, state.z);
 
-  const bobY = movedDist > 0.001 ? Math.sin((state.autoPath ? state.walk : state.x + state.z) * 3.52) * 0.035 : 0;
-  const tgtY = walkableH(state.x, state.z) + 1.58; if (state.camY === undefined || Math.abs(tgtY - state.camY) > 2) state.camY = tgtY; else state.camY += (tgtY - state.camY) * Math.min(1, dt * 14);
+  const drunkBob = (movedDist > 0.001 && drunkOver > 0.01) ? Math.sin(tSec * 4.6) * 0.065 * drunkOver : 0;
+  const bobY = (movedDist > 0.001 ? Math.sin((state.autoPath ? state.walk : state.x + state.z) * 3.52) * 0.035 : 0) + drunkBob;
+  const baseY = (climb.active && climb.tree) ? (terrainH(climb.tree.x, climb.tree.z) + climb.height) : (walkableH(state.x, state.z) + climb.height);
+  const tgtY = baseY + 1.58 - knockoutDrop; if (state.camY === undefined || Math.abs(tgtY - state.camY) > 2) state.camY = tgtY; else state.camY += (tgtY - state.camY) * Math.min(1, dt * 14);
   const sway = Math.max(0, pubState.drunk - 0.1) * 0.028;
-  camera.position.set(state.x, state.camY + bobY, state.z); camera.rotation.order = 'YXZ'; camera.rotation.y = state.yaw + Math.sin(tSec * 1.3) * sway * 0.9; camera.rotation.x = state.pitch + Math.cos(tSec * 1.7) * sway * 0.6; camera.rotation.z = Math.sin(tSec * 2.1) * sway;
-  const targetFov = 62 + (pubState.dream > 0.02 ? Math.sin(tSec * 2.4) * 4.5 * Math.min(1, pubState.dream) : 0) + Math.sin(tSec * 1.5) * sway * 65;
+  boarHitTimer = Math.max(0, boarHitTimer - dt);
+  const hitShake = boarHitTimer > 0 ? Math.sin(tSec * 44) * boarHitTimer * 0.09 : 0;
+  camera.position.set(state.x, state.camY + bobY, state.z); camera.rotation.order = 'YXZ';
+  camera.rotation.y = state.yaw + Math.sin(tSec * 1.3) * (sway * 0.9 + 0.04 * drunkOver);
+  camera.rotation.x = state.pitch + Math.cos(tSec * 1.7) * (sway * 0.6 + 0.045 * drunkOver) + hitShake * 0.6 + knockoutPitch;
+  camera.rotation.z = Math.sin(tSec * 1.85) * (sway + 0.14 * drunkOver) + playerStatus.stumbleCur * 0.065 * drunkOver + hitShake + knockoutRoll;
+  const targetFov = 62 + (pubState.dream > 0.02 ? Math.sin(tSec * 2.4) * 4.5 * Math.min(1, pubState.dream) : 0) + Math.sin(tSec * 1.4) * (sway * 65 + drunkOver * 4.5);
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
 
   const aimed = findAimedMushroom();
   if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Porcini' : (aimed.type === 'liska' ? 'Chanterelle' : 'Fly Agaric')} — Pick [E / Click]`; promptEl.classList.add('visible'); }
   else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `The Clearing Pub — Order (${getEdiblePoints()} pts · ${getTotalMushrooms()} mush.) [E / Click]`; promptEl.classList.add('visible'); }
-  else { let near = 1e9; for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z)); for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z)); if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Animal nearby — Throw mushroom [F]'; promptEl.classList.add('visible'); } else promptEl.classList.remove('visible'); }
+  else if (climb.active) { promptEl.textContent = `In tree (${climb.height.toFixed(1)} m) — Safe from boars [W/S: height · C/Space: climb down]`; promptEl.classList.add('visible'); }
+  else if (isBoarThreat()) {
+    const nt = findNearestTree(3.6);
+    promptEl.textContent = nt ? 'Boar nearby! Climb tree [C / Space] or Sprint [Shift]' : 'Boar nearby! Run [Shift] toward a tree!';
+    promptEl.classList.add('visible');
+  } else {
+    const nt = findNearestTree(2.4);
+    let near = 1e9;
+    for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z));
+    for (const b of boarList) near = Math.min(near, Math.hypot(b.x - state.x, b.z - state.z));
+    for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z));
+    if (nt) { promptEl.textContent = 'Tree nearby — Climb [C / Space]'; promptEl.classList.add('visible'); }
+    else if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Animal nearby — Throw mushroom [F]'; promptEl.classList.add('visible'); }
+    else promptEl.classList.remove('visible');
+  }
 
   const sunAngle = (state.day - 0.15) * Math.PI, sunH = Math.sin(sunAngle);
   const nightFactor = THREE.MathUtils.smoothstep(-sunH, -0.25, 0.35), sunsetFactor = 1.0 - Math.min(1.0, Math.abs(sunH) * 3.5);
@@ -3131,8 +3606,18 @@ function animate(now) {
     pubObj.porchLight.intensity = 0.8 + nightFactor * 1.8;
     pubObj.hearthLight.intensity = 1.15 + Math.sin(tSec * 4.8) * 0.08 + Math.sin(tSec * 7.9) * 0.05;
     pubObj.flames.forEach((fl, i) => {
-      fl.scale.y = 0.8 + Math.sin(tSec * 11 + i * 2.1) * 0.32;
-      fl.rotation.z = Math.sin(tSec * 8 + i) * 0.18;
+      const p = fl.userData.phase;
+      const sy = 0.78 + Math.sin(tSec * 12.5 + p) * 0.24 + Math.cos(tSec * 19.3 + p * 1.7) * 0.14;
+      const sx = 0.88 + Math.sin(tSec * 9.5 + p * 1.3) * 0.14;
+      fl.scale.set(sx, sy, sx);
+      fl.position.y = fl.userData.baseY + (sy - 1) * 0.07;
+      fl.rotation.z = Math.sin(tSec * 8.5 + i * 1.4) * 0.18;
+    });
+    pubObj.sparks.forEach(sp => {
+      const u = sp.userData;
+      const life = ((tSec * u.speed + u.phase) % 1 + 1) % 1;
+      sp.position.set(u.bx + Math.sin(life * 7.0 + u.phase) * 0.07, 0.86 + life * 0.62, u.bz + Math.cos(life * 5.5 + u.phase) * 0.05);
+      sp.scale.setScalar(Math.max(0.05, Math.sin(life * Math.PI) * 1.1));
     });
     pubObj.ikTorso.position.y = 0.72 + Math.sin(tSec * 2.1) * 0.010;
     const lookYaw = inPub ? THREE.MathUtils.clamp(Math.atan2(plx - 1.95, plz + 1.58), -0.85, 0.85) : Math.sin(tSec * 0.7) * 0.25;
@@ -3163,6 +3648,125 @@ function animate(now) {
     d.legs.forEach((leg, j) => {
       const p = d.stridePhase + [0, Math.PI, Math.PI * 1.5, Math.PI * 0.5][j], k = Math.min(1, dt * 8);
       const swing = moving ? Math.sin(p) * 0.34 : 0, bend = moving ? Math.max(0, Math.cos(p)) * 0.7 : 0;
+      leg.rotation.z += (swing - leg.rotation.z) * k;
+      leg.userData.knee.rotation.z += ((leg.userData.hind ? bend : -bend) - leg.userData.knee.rotation.z) * k;
+    });
+  }
+
+  const playerSafeFromBoar = inPub || inCab || knockout.phase !== 'none' || (climb.active && climb.height > 1.2);
+  for (let i = 0; i < boarList.length; i++) {
+    const b = boarList[i];
+    if (!b.initialized) continue;
+    b.stateTimer -= dt;
+    b.warnCooldown = Math.max(0, b.warnCooldown - dt);
+    const dxP = state.x - b.x, dzP = state.z - b.z, distP = Math.hypot(dxP, dzP);
+    let moving = false;
+
+    if ((b.state === 'root' || b.state === 'walk') && !playerSafeFromBoar && b.warnCooldown <= 0) {
+      if (distP < 7.0) {
+        b.state = 'charge'; b.stateTimer = 11.0; playBoarGrunt(true);
+        showToast('A wild boar is charging! Sprint (Shift) or climb a tree (C / Space)!');
+      } else if (distP < 11.5) {
+        b.state = 'warn'; b.stateTimer = 1.4; playBoarGrunt(false);
+        showToast('A wild boar spotted you! Run (Shift) or climb a tree (C / Space)!');
+      }
+    }
+
+    if (b.state === 'warn') {
+      b.yaw = turnToward(b.yaw, Math.atan2(-dzP, dxP), 0.14);
+      b.headTarget = 0.18 + Math.sin(tSec * 12) * 0.08;
+      if (distP > 13.5 || playerSafeFromBoar) { b.state = 'walk'; b.stateTimer = 3.0; }
+      else if (b.stateTimer <= 0) { b.state = 'charge'; b.stateTimer = 11.0; playBoarGrunt(true); }
+    } else if (b.state === 'charge') {
+      b.headTarget = -0.25;
+      if (climb.active && climb.height > 1.2 && distP < 14.0) {
+        b.state = 'circleTree'; b.stateTimer = 5.5; b.circleAngle = Math.atan2(b.z - climb.tree.z, b.x - climb.tree.x);
+        playBoarGrunt(true);
+      } else if (distP > 18.5 || inPub || inCab || b.stateTimer <= 0) {
+        b.state = 'retreat'; b.stateTimer = 5.5; b.warnCooldown = 4.5;
+        showToast('You outran the wild boar!');
+      } else if (distP < 1.35 && !playerSafeFromBoar) {
+        boarHitTimer = 0.55;
+        playerStatus.injury = Math.min(100, playerStatus.injury + 34);
+        playBoarGrunt(true);
+        const avail = ['hrib', 'liska', 'muchomurka'].filter(k => basket[k] > 0);
+        if (avail.length > 0) {
+          const dropKey = avail[Math.floor(Math.random() * avail.length)];
+          basket[dropKey]--; updateBasketUI();
+        }
+        if (playerStatus.injury >= 100) {
+          triggerKnockout('injury');
+        } else {
+          const l = distP || 1, px = dxP / l, pz = dzP / l;
+          const [rx, rz] = resolveCollisions(state.x + px * 2.6, state.z + pz * 2.6, true);
+          state.x = rx; state.z = rz; state.camY = undefined;
+          setAutoPath(false);
+          updateStatusHUD();
+          showToast(avail.length > 0
+            ? 'The boar rammed you (+34% injury, dropped a mushroom)! Drink beer at the pub to heal!'
+            : 'The boar rammed you (+34% injury)! Drink beer at the pub to heal!');
+        }
+        b.state = 'retreat'; b.stateTimer = 3.2; b.warnCooldown = 3.0;
+      } else {
+        const l = distP || 1, step = 6.4 * dt;
+        const [nx, nz] = resolveCollisions(b.x + (dxP / l) * step, b.z + (dzP / l) * step);
+        b.x = nx; b.z = nz;
+        b.yaw = turnToward(b.yaw, Math.atan2(-dzP, dxP), 0.22);
+        moving = true;
+      }
+    } else if (b.state === 'circleTree') {
+      b.headTarget = 0.24;
+      if (!climb.active && climb.height < 0.8) {
+        b.state = 'charge'; b.stateTimer = 10.0; playBoarGrunt(true);
+      } else if (!climb.tree || b.stateTimer <= 0) {
+        b.state = 'retreat'; b.stateTimer = 7.0; b.warnCooldown = 6.0;
+        showToast('The boar lost interest and trotted off — safe to climb down!');
+      } else {
+        b.circleAngle += dt * 1.45;
+        const rad = climb.tree.r + 1.45;
+        const tx = climb.tree.x + Math.cos(b.circleAngle) * rad, tz = climb.tree.z + Math.sin(b.circleAngle) * rad;
+        const dx = tx - b.x, dz = tz - b.z, dist = Math.hypot(dx, dz) || 1;
+        const step = Math.min(dist, 4.6 * dt);
+        const [nx, nz] = resolveCollisions(b.x + (dx / dist) * step, b.z + (dz / dist) * step);
+        b.x = nx; b.z = nz;
+        b.yaw = turnToward(b.yaw, Math.atan2(-dz, dx), 0.2);
+        moving = true;
+      }
+    } else if (b.state === 'retreat') {
+      b.headTarget = -0.1;
+      const dx = b.homeX - b.x, dz = b.homeZ - b.z, dist = Math.hypot(dx, dz);
+      if (dist < 1.2 || b.stateTimer <= 0) { b.state = 'walk'; b.stateTimer = 3.0; }
+      else {
+        const step = Math.min(dist, 3.8 * dt);
+        const [nx, nz] = resolveCollisions(b.x + (dx / dist) * step, b.z + (dz / dist) * step);
+        b.x = nx; b.z = nz; b.yaw = turnToward(b.yaw, Math.atan2(-dz, dx), 0.15);
+        moving = true;
+      }
+    } else if (b.state === 'walk') {
+      const dx = b.targetX - b.x, dz = b.targetZ - b.z, dist = Math.hypot(dx, dz);
+      if (dist < 0.6 || b.stateTimer <= 0) { b.state = 'root'; b.stateTimer = 2.0 + hash12(tSec + i, b.z) * 3.5; }
+      else {
+        const step = Math.min(dist, b.speed * dt);
+        const [nx, nz] = resolveCollisions(b.x + (dx / dist) * step, b.z + (dz / dist) * step);
+        b.x = nx; b.z = nz; b.yaw = turnToward(b.yaw, Math.atan2(-dz, dx), 0.12);
+        b.headTarget = -0.15; moving = true;
+      }
+    } else {
+      b.headTarget = -0.45 + Math.sin(tSec * 4.5 + i) * 0.10;
+      if (b.stateTimer <= 0) {
+        const t = pickSafeDeerTarget(b.homeX, b.homeZ, tSec * 0.4 + i * 17.3);
+        b.targetX = t.x; b.targetZ = t.z; b.state = 'walk'; b.stateTimer = 5.5;
+      }
+    }
+
+    b.headPivot.rotation.z += (b.headTarget - b.headPivot.rotation.z) * Math.min(1, dt * 6);
+    b.tail.rotation.z = Math.sin(tSec * (b.state === 'charge' ? 16 : 6) + i) * 0.25;
+    b.group.position.set(b.x, terrainH(b.x, b.z) - 0.01, b.z);
+    b.group.rotation.y = b.yaw;
+    if (moving) b.stridePhase += dt * (b.state === 'charge' ? 13 : 6.5);
+    b.legs.forEach((leg, j) => {
+      const p = b.stridePhase + [0, Math.PI, Math.PI * 1.5, Math.PI * 0.5][j], k = Math.min(1, dt * 10);
+      const swing = moving ? Math.sin(p) * 0.36 : 0, bend = moving ? Math.max(0, Math.cos(p)) * 0.6 : 0;
       leg.rotation.z += (swing - leg.rotation.z) * k;
       leg.userData.knee.rotation.z += ((leg.userData.hind ? bend : -bend) - leg.userData.knee.rotation.z) * k;
     });
@@ -3199,6 +3803,17 @@ function animate(now) {
   if (needResize) { needResize = false; resize(); }
   renderer.toneMappingExposure = 1.15 * state.bright;
   renderer.render(scene, camera);
+  const redGlow = Math.max(boarHitTimer > 0 ? boarHitTimer * 0.55 : 0, Math.max(0, (playerStatus.injury - 35) / 65) * 0.36);
+  const warmGlow = drunkOver * 0.24;
+  fxOverlay.style.boxShadow = redGlow > 0.01
+    ? `inset 0 0 110px rgba(210, 30, 30, ${redGlow.toFixed(2)})`
+    : warmGlow > 0.01
+      ? `inset 0 0 95px rgba(215, 135, 35, ${warmGlow.toFixed(2)})`
+      : 'none';
+  if (now - statusHudTime >= 200) {
+    statusHudTime = now;
+    updateStatusHUD();
+  }
   frames++;
   if (now - fpsTime >= 500) {
     fpsEl.textContent = Math.round((frames * 1000) / (now - fpsTime)) + ' FPS';
