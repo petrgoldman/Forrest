@@ -339,7 +339,7 @@
 
   <div class="hint">
     <b>Foraging</b>: aim at a mushroom (within 4.2 m) and press <b>E</b> or click.<br>
-    <b>Pub</b>: click <b>To Pub</b>, then press <b>E</b> / click at the bar to trade mushrooms for beer.<br>
+    <b>Pub</b>: click <b>To Pub</b>, then press <b>E</b> / click at the bar to trade mushrooms for beer &amp; snacks.<br>
     <b>F</b>: throw a mushroom at wildlife · <b>Mouse</b>: look around · <b>WASD / Arrows</b>: free walk.
     <div class="badge" id="pos-badge">X: 0.0, Z: 0.0</div>
   </div>
@@ -350,7 +350,7 @@
     <div class="pub-head">
       <div>
         <h2 id="pub-title">The Clearing Pub</h2>
-        <div class="pub-sub">"Fresh mushrooms accepted, cold draft beer on tap!"</div>
+        <div class="pub-sub">"Fresh mushrooms accepted — cold draft beer &amp; snacks!"</div>
       </div>
       <button class="pub-close" id="btn-pub-close">Close (Esc)</button>
     </div>
@@ -358,6 +358,7 @@
       <span>Porcini (2 pts): <b id="pub-hrib">0</b></span>
       <span>Chanterelles (1 pt): <b id="pub-liska">0</b></span>
       <span>Fly Agarics: <b id="pub-much">0</b></span>
+      <span>Total Mushrooms: <b id="pub-mush-total">0</b></span>
       <span>Tab Credit: <b id="pub-credit">0</b> pts</span>
       <span>Total Points: <b id="pub-points">0</b></span>
     </div>
@@ -407,7 +408,7 @@ const scene = new THREE.Scene();
 const fog = new THREE.FogExp2(0x7aa396, 0.022);
 scene.fog = fog;
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 220);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.16, 220);
 
 const hemiLight = new THREE.HemisphereLight(0xb2cfae, 0x3a4a22, 0.96);
 scene.add(hemiLight);
@@ -455,7 +456,7 @@ sunLight.shadow.camera.left = -dShadow;
 sunLight.shadow.camera.right = dShadow;
 sunLight.shadow.camera.top = dShadow;
 sunLight.shadow.camera.bottom = -dShadow;
-sunLight.shadow.bias = -0.0005; sunLight.shadow.normalBias = 0.1;
+sunLight.shadow.bias = -0.0005; sunLight.shadow.normalBias = 0.06;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -469,8 +470,9 @@ state.bright = 1.0;
 document.getElementById('bright').addEventListener('input', e => { state.bright = parseFloat(e.target.value); document.getElementById('val-bright').textContent = Math.round(state.bright * 100) + '%'; });
 
 const basket = { hrib: 0, liska: 0, muchomurka: 0 };
-const pubState = { credit: 0, beers: 0, drunk: 0, dream: 0, sipTimer: 0, mugTimer: 0, mugColor: 0xe8a428, menuOpen: false };
+const pubState = { credit: 0, beers: 0, snacks: 0, drunk: 0, dream: 0, sugarTimer: 0, sipTimer: 0, mugTimer: 0, mugColor: 0xe8a428, heldType: null, menuOpen: false };
 function getEdiblePoints() { return pubState.credit + basket.hrib * 2 + basket.liska; }
+function getTotalMushrooms() { return basket.hrib + basket.liska + basket.muchomurka; }
 function updateBasketUI() {
   document.getElementById('cnt-hrib').textContent = basket.hrib;
   document.getElementById('cnt-liska').textContent = basket.liska;
@@ -553,20 +555,30 @@ function clearingInfluence(x, z, s = state.seed) {
 function streamInfluence(x, z, s = state.seed) { return 1.0 - smoothstep(0.9, 2.4, streamDist(x, z, s)); }
 
 function terrainH(x, z, s = state.seed) {
-  const pathMask = smoothstep(0.9, 2.9, Math.abs(x - pathX(z, s)));
-  const hills = Math.sin(x * 0.11 + s) * Math.cos(z * 0.085 - s * 0.5) * 0.85;
-  const detail = (valueNoise2D(x * 0.24, z * 0.24, s) - 0.45) * 0.95 + (valueNoise2D(x * 0.55, z * 0.55, s + 17) - 0.5) * 0.35;
-  let h = (hills + detail) * pathMask - (1 - pathMask) * 0.08;
+  const wx = x + (valueNoise2D(x * 0.018, z * 0.018, s + 13) - 0.5) * 16.0;
+  const wz = z + (valueNoise2D(x * 0.018, z * 0.018, s + 29) - 0.5) * 16.0;
+  const macro1 = (valueNoise2D(wx * 0.014, wz * 0.014, s + 3) - 0.45) * 8.2;
+  const macro2 = (valueNoise2D(wx * 0.029, wz * 0.029, s + 11) - 0.48) * 3.4;
+  const macroHills = macro1 + macro2;
+  const swellN = smoothstep(0.32, 0.92, valueNoise2D(wx * 0.052, wz * 0.052, s + 43));
+  const mediumHills = swellN * swellN * 1.65;
+  const detail = (valueNoise2D(x * 0.22, z * 0.22, s) - 0.5) * 0.42
+    + (valueNoise2D(x * 0.52, z * 0.52, s + 17) - 0.5) * 0.16;
+  const pathMask = smoothstep(1.0, 4.0, Math.abs(x - pathX(z, s)));
+  let h = macroHills * (0.88 + 0.12 * pathMask) + mediumHills * (0.55 + 0.45 * pathMask) + detail * pathMask - (1.0 - pathMask) * 0.12;
   const cabInf = cabinClearingInfluence(x, z, s), pubInf = pubClearingInfluence(x, z, s);
   const clInf = Math.max(cabInf, pubInf);
   if (clInf > 0.001) {
     const cl = pubInf > cabInf ? getPubClearingInfo(z, s) : getClearingInfo(z, s);
-    h = THREE.MathUtils.lerp(h, Math.sin(cl.cx * 0.11 + s) * Math.cos(cl.cz * 0.085 - s * 0.5) * 0.45 + 0.15, clInf * 0.92);
+    const clWx = cl.cx + (valueNoise2D(cl.cx * 0.018, cl.cz * 0.018, s + 13) - 0.5) * 16.0;
+    const clWz = cl.cz + (valueNoise2D(cl.cx * 0.018, cl.cz * 0.018, s + 29) - 0.5) * 16.0;
+    const clBase = THREE.MathUtils.clamp((valueNoise2D(clWx * 0.014, clWz * 0.014, s + 3) - 0.45) * 8.2 + (valueNoise2D(clWx * 0.029, clWz * 0.029, s + 11) - 0.48) * 3.4, -0.6, 3.6);
+    h = THREE.MathUtils.lerp(h, clBase, clInf * 0.99);
   }
   const d = streamDist(x, z, s);
-  if (d < 8) {
-    h = THREE.MathUtils.lerp(h, 0.0, 1 - smoothstep(2.2, 8.0, d));
-    h -= (1 - smoothstep(0.5, 2.1, d)) * 0.75;
+  if (d < 22) {
+    h = THREE.MathUtils.lerp(h, 0.0, 1 - smoothstep(2.4, 22.0, d));
+    h -= (1 - smoothstep(0.45, 2.15, d)) * 0.85;
   }
   return h;
 }
@@ -870,7 +882,7 @@ function createFernGeometry() {
 }
 
 const groundTex = makeGroundTextures();
-const TERRAIN_SIZE = 120, TERRAIN_SEGS = 152;
+const TERRAIN_SIZE = 120, TERRAIN_SEGS = 168;
 const terrainGeo = new THREE.PlaneGeometry(TERRAIN_SIZE, TERRAIN_SIZE, TERRAIN_SEGS, TERRAIN_SEGS);
 terrainGeo.rotateX(-Math.PI / 2);
 for (let i = 0, p = terrainGeo.attributes.position; i < p.count; i++) {
@@ -899,8 +911,8 @@ terrainMat.onBeforeCompile = sh => {
 const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
 terrainMesh.receiveShadow = true; terrainMesh.frustumCulled = false; scene.add(terrainMesh);
 
-// Potoky: jemnější příčná síť + realistický shader s hloubkou, pěnou kolem kamenů a odrazy oblohy/lesa
-const STREAM_SEGS = 200;
+// Potoky: jemnější příčná síť + realistický shader s hloubkou dna, kaustikou, absorpcí světla, vlnkami a pěnou u břehů
+const STREAM_SEGS = 200, WATER_ROWS = 12;
 const waterUniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
   uTime: { value: 0 },
   uLight: { value: 1 },
@@ -913,17 +925,25 @@ const waterMat = new THREE.ShaderMaterial({
   uniforms: waterUniforms, fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   vertexShader: `
     #include <fog_pars_vertex>
-    varying vec2 vUv; varying vec3 vWorld;
+    attribute float aDepth;
+    uniform float uTime;
+    varying vec2 vUv; varying vec3 vWorld; varying float vDepth;
     void main() {
-      vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz;
-      vec4 mvPosition = viewMatrix * wp; gl_Position = projectionMatrix * mvPosition;
+      vUv = uv;
+      vDepth = aDepth;
+      float wetMask = smoothstep(0.0, 0.28, aDepth);
+      float swell = (sin(uv.x * 2.1 - uTime * 2.4) * 0.008 + cos(uv.x * 4.4 + uv.y * 2.8 - uTime * 3.2) * 0.004) * wetMask;
+      vec4 wp = modelMatrix * vec4(position + vec3(0.0, swell, 0.0), 1.0);
+      vWorld = wp.xyz;
+      vec4 mvPosition = viewMatrix * wp;
+      gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
     }`,
   fragmentShader: `
     #include <fog_pars_fragment>
     uniform float uTime, uLight;
     uniform vec3 uSunDir, uSunColor, uZenith, uHorizon;
-    varying vec2 vUv; varying vec3 vWorld;
+    varying vec2 vUv; varying vec3 vWorld; varying float vDepth;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float noise(vec2 p) {
       vec2 i = floor(p), f = fract(p);
@@ -931,63 +951,87 @@ const waterMat = new THREE.ShaderMaterial({
       return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
     }
     float fbm(vec2 p) {
-      float v = 0.0, a = 0.58;
-      for (int i = 0; i < 2; i++) {
+      mat2 rotM = mat2(0.8, 0.6, -0.6, 0.8);
+      float v = 0.0, a = 0.54;
+      for (int i = 0; i < 3; i++) {
         v += a * noise(p);
-        p = p * 2.11 + vec2(17.3, 9.1);
-        a *= 0.44;
+        p = rotM * p * 2.07 + vec2(17.3, 9.1);
+        a *= 0.46;
       }
       return v;
     }
-    float waves(vec2 p) {
-      vec2 flow = vec2(uTime * 1.15, -uTime * 0.14);
-      float w1 = fbm(p * vec2(1.15, 2.45) - flow);
-      float w2 = noise(p * vec2(5.2, 7.6) - flow * 1.9);
-      return w1 * 0.66 + w2 * 0.34;
+    float trochoid(vec2 p, vec2 dir, float freq, float spd) {
+      return pow(sin(dot(p, dir) * freq - uTime * spd) * 0.5 + 0.5, 1.55);
+    }
+    float waves(vec2 sp, float flowRate) {
+      vec2 flow = vec2(uTime * 1.05 * flowRate, -uTime * 0.10);
+      float s = 0.0;
+      s += trochoid(sp, vec2(0.940, 0.341), 3.4, 2.3 * flowRate) * 0.24;
+      s += trochoid(sp, vec2(0.882, -0.471), 4.9, 3.1 * flowRate) * 0.20;
+      s += trochoid(sp, vec2(0.661, 0.751), 7.6, 3.8 * flowRate) * 0.16;
+      s += trochoid(sp, vec2(0.722, -0.692), 11.2, 4.7 * flowRate) * 0.12;
+      s += trochoid(sp, vec2(0.984, 0.181), 17.5, 5.9 * flowRate) * 0.09;
+      s += trochoid(sp, vec2(0.451, -0.892), 24.0, 6.6 * flowRate) * 0.07;
+      s += fbm(sp * vec2(2.4, 4.2) - flow * 1.35) * 0.12;
+      return s;
     }
     void main() {
+      if (vDepth < -0.04) discard;
+      float waterDepth = clamp(vDepth / 0.48, 0.0, 1.0);
+      float shoreMask = smoothstep(-0.005, 0.055, vDepth);
+
       vec2 p = mod(vWorld.xz, 289.0);
-      float e = 0.055;
-      float h = waves(p);
-      float hdx = waves(p + vec2(e, 0.0));
-      float hdz = waves(p + vec2(0.0, e));
+      vec2 sp = vec2(mod(vUv.x, 289.0), vUv.y);
+      float flowRate = mix(0.68, 1.25, waterDepth);
+      float e = 0.035;
+      float h = waves(sp, flowRate);
+      float hdx = waves(sp + vec2(e, 0.0), flowRate);
+      float hdz = waves(sp + vec2(0.0, e), flowRate);
       vec3 n = normalize(vec3((h - hdx) * 2.4, 1.0, (h - hdz) * 2.4));
 
       vec3 view = normalize(cameraPosition - vWorld);
       vec3 reflDir = reflect(-view, n);
       float NdotV = max(dot(n, view), 0.0);
-      float fres = 0.02 + 0.98 * pow(1.0 - NdotV, 4.5);
+      float fres = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
 
-      float bankDist = clamp(abs(vUv.y) / 2.0, 0.0, 1.0);
-      float depth = smoothstep(1.0, 0.05, bankDist);
-      float edgeFoamBand = smoothstep(0.5, 0.95, bankDist + (fbm(p * 1.7) - 0.5) * 0.4);
+      float bankEdge = clamp(abs(vUv.y) / 2.25, 0.0, 1.0);
+      float canopyMask = fbm(vec2(reflDir.x * 6.5 + p.x * 0.18, reflDir.z * 6.5 + p.y * 0.18));
+      float cloudMask = smoothstep(0.46, 0.80, fbm(reflDir.xz * 2.2 + vec2(uTime * 0.015, 0.0)));
+      vec3 skyGrad = mix(uHorizon * 0.92, uZenith * 1.02, clamp(reflDir.y * 1.45, 0.0, 1.0));
+      vec3 skyRefl = mix(skyGrad, mix(uHorizon, vec3(0.98, 0.99, 1.0), 0.55), cloudMask * 0.35 * smoothstep(0.05, 0.45, reflDir.y));
+      vec3 forestRefl = mix(vec3(0.018, 0.042, 0.022), vec3(0.065, 0.110, 0.055), canopyMask);
+      float overhang = smoothstep(0.35, 0.95, bankEdge) * 0.28;
+      float skyVis = smoothstep(0.08 + overhang, 0.58 + overhang * 0.5, reflDir.y + (canopyMask - 0.5) * 0.28);
+      vec3 refl = mix(forestRefl, skyRefl, skyVis) * (0.34 + 0.66 * uLight);
 
-      vec2 bedUv = p * 1.6 + n.xz * (0.18 + 0.12 * depth);
-      float stones = fbm(bedUv * 2.3);
-      vec3 shallowBed = mix(vec3(0.16, 0.13, 0.08), vec3(0.08, 0.11, 0.06), noise(bedUv * 0.9));
-      vec3 deepBed = vec3(0.015, 0.032, 0.024);
-      vec3 waterBody = mix(shallowBed, deepBed, clamp(depth * 1.15, 0.0, 1.0)) * (0.65 + 0.7 * stones) * uLight;
+      vec2 caustUv = p * 1.9 + n.xz * (0.28 + 0.18 * waterDepth);
+      float c1 = 1.0 - abs(noise(caustUv * 2.6 - vec2(uTime * 0.85, uTime * 0.25)) * 2.0 - 1.0);
+      float c2 = 1.0 - abs(noise((mat2(0.8, 0.6, -0.6, 0.8) * caustUv) * 3.4 + vec2(-uTime * 0.60, uTime * 0.45)) * 2.0 - 1.0);
+      float caustic = pow(clamp(c1 * c2, 0.0, 1.0), 3.6) * (1.0 - waterDepth * 0.40);
 
-      float canopyMask = fbm(vec2(reflDir.x * 7.5 + p.x * 0.22, reflDir.z * 7.5 + p.y * 0.22));
-      vec3 skyRefl = mix(uHorizon * 0.88, uZenith * 0.95, clamp(reflDir.y * 1.4, 0.0, 1.0));
-      vec3 forestRefl = mix(vec3(0.025, 0.048, 0.026), vec3(0.09, 0.13, 0.07), canopyMask);
-      float skyVis = smoothstep(0.08, 0.58, reflDir.y + (canopyMask - 0.5) * 0.32);
-      vec3 refl = mix(forestRefl, skyRefl, skyVis) * (0.35 + 0.65 * uLight);
+      vec3 absorption = exp(-waterDepth * vec3(1.55, 1.05, 0.92));
+      vec3 scatterCol = vec3(0.016, 0.036, 0.029) * uLight;
+      vec3 waterBody = scatterCol * (1.0 - absorption * 0.72) + uSunColor * caustic * 0.28 * uLight * skyVis;
 
-      vec3 col = mix(waterBody, refl, clamp(fres * 0.88 + 0.08, 0.0, 0.86));
+      vec3 col = mix(waterBody, refl, clamp(fres * 0.94 + 0.04, 0.0, 0.92));
 
       vec3 halfVec = normalize(normalize(uSunDir) + view);
-      float specBroad = pow(max(dot(n, halfVec), 0.0), 48.0) * 0.22;
-      float specSharp = pow(max(dot(n, halfVec), 0.0), 320.0) * 1.65;
-      col += uSunColor * (specBroad + specSharp) * uLight * (0.4 + 0.6 * skyVis);
+      float NdotH = max(dot(n, halfVec), 0.0);
+      float specBroad = pow(NdotH, 42.0) * 0.16;
+      float specSharp = pow(NdotH, 240.0) * 1.15;
+      float specGlint = pow(NdotH, 900.0) * 4.5;
+      col += uSunColor * (specBroad + specSharp + specGlint) * uLight * (0.32 + 0.68 * skyVis);
 
-      float rippleFoam = smoothstep(0.60, 0.80, h * 0.72 + noise(p * 1.55 + vec2(0.0, h * 0.4)) * 0.36);
-      float rockEddy = smoothstep(0.58, 0.80, fbm(p * 2.8 - vec2(uTime * 1.4, 0.0)));
-      float foam = clamp(edgeFoamBand * (0.45 + 0.75 * rippleFoam) + rockEddy * 0.6 * (1.0 - depth * 0.55), 0.0, 1.0);
-      vec3 foamCol = mix(uHorizon * 0.92, vec3(0.92, 0.95, 0.93), 0.65) * uLight;
-      col = mix(col, foamCol, foam * 0.72);
+      float shoreBand = (1.0 - smoothstep(0.005, 0.055, vDepth)) * smoothstep(-0.004, 0.014, vDepth);
+      float shoreLace = smoothstep(0.44, 0.78, fbm(sp * vec2(2.2, 4.2) - vec2(uTime * 0.85, 0.0)));
+      float riffleStreak = smoothstep(0.68, 0.88, noise(sp * vec2(0.65, 6.2) - vec2(uTime * 1.55, 0.0))) * smoothstep(0.14, 0.55, waterDepth);
+      float foam = clamp(shoreBand * (0.35 + 0.55 * shoreLace) + riffleStreak * 0.24, 0.0, 0.55);
+      vec3 foamCol = mix(uHorizon * 0.92, vec3(0.92, 0.95, 0.94), 0.70) * uLight;
+      col = mix(col, foamCol, foam);
 
-      float alpha = clamp(mix(0.18, 0.93, pow(depth, 0.9)) + foam * 0.30, 0.0, 0.97) * (1.0 - smoothstep(0.80, 0.97, bankDist));
+      float bodyAlpha = mix(0.10, 0.74, pow(waterDepth, 0.85));
+      float specAlpha = clamp((specBroad + specSharp + specGlint) * 0.35, 0.0, 0.65);
+      float alpha = clamp(max(bodyAlpha, fres * 0.92) + foam * 0.35 + specAlpha, 0.0, 0.96) * shoreMask;
       gl_FragColor = vec4(col, alpha);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -995,7 +1039,8 @@ const waterMat = new THREE.ShaderMaterial({
     }`
 });
 const waterMeshes = [0, 1, 2].map(() => {
-  const geo = new THREE.PlaneGeometry(1, 1, STREAM_SEGS, 6);
+  const geo = new THREE.PlaneGeometry(1, 1, STREAM_SEGS, WATER_ROWS);
+  geo.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count), 1));
   const m = new THREE.Mesh(geo, waterMat); m.frustumCulled = false; scene.add(m); return m;
 });
 
@@ -1165,7 +1210,7 @@ function updateGrass() {
     const ix = bx + i, iz = bz + j, a = hash12(ix * 0.37, iz * 0.91), b = hash12(ix * 0.73 + 5, iz * 0.29);
     const x = (ix + a - 0.5) * GRASS_CELL, z = (iz + b - 0.5) * GRASS_CELL;
     if (valueNoise2D(x * 0.3, z * 0.3, state.seed + 21) < 0.30 || Math.abs(x - pathX(z)) < 1.2 + a * 0.5 || streamDist(x, z) < 1.7) continue;
-    if ((Math.abs(x - px0) < 6.5 && Math.abs(z - pz0) < 6.5 && pubFloor(x, z) !== null) || (Math.abs(x - cx0) < 4.5 && Math.abs(z - cz0) < 4.5 && cabinFloor(x, z) !== null)) continue;
+    if ((Math.abs(x - px0) < 7.5 && Math.abs(z - pz0) < 7.5 && pubFloor(x, z) !== null) || (Math.abs(x - cx0) < 4.5 && Math.abs(z - cz0) < 4.5 && cabinFloor(x, z) !== null)) continue;
     grassDummy.position.set(x, terrainH(x, z) - 0.02, z); grassDummy.rotation.y = a * 6.28; grassDummy.scale.setScalar(0.65 + b * 0.8); grassDummy.updateMatrix();
     grassInst.setMatrixAt(n, grassDummy.matrix); grassInst.setColorAt(n++, grassCol.setHSL(0.23 + b * 0.07, 0.44, 0.16 + a * 0.12));
   }
@@ -1645,6 +1690,91 @@ function createBridgeGroup() {
   return g;
 }
 
+function createPretzelMesh(scale = 1) {
+  const pg = new THREE.Group();
+  const doughMat = new THREE.MeshStandardMaterial({ color: 0xb86b28, roughness: 0.62 });
+  const saltMat = new THREE.MeshStandardMaterial({ color: 0xf7f5ef, roughness: 0.45 });
+  const pts = [
+    new THREE.Vector3(-0.036, -0.026, 0.011),
+    new THREE.Vector3(-0.016, -0.008, 0.011),
+    new THREE.Vector3(0.000, 0.008, 0.010),
+    new THREE.Vector3(0.018, 0.038, 0.004),
+    new THREE.Vector3(0.046, 0.044, 0.000),
+    new THREE.Vector3(0.062, 0.008, 0.000),
+    new THREE.Vector3(0.044, -0.032, 0.000),
+    new THREE.Vector3(0.000, -0.048, 0.000),
+    new THREE.Vector3(-0.044, -0.032, 0.000),
+    new THREE.Vector3(-0.062, 0.008, 0.000),
+    new THREE.Vector3(-0.046, 0.044, 0.000),
+    new THREE.Vector3(-0.018, 0.038, -0.004),
+    new THREE.Vector3(0.000, 0.008, -0.010),
+    new THREE.Vector3(0.016, -0.008, -0.004),
+    new THREE.Vector3(0.036, -0.026, 0.008)
+  ];
+  const curve = new THREE.CatmullRomCurve3(pts, false);
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 56, 0.0115, 8, false), doughMat);
+  pg.add(tube);
+  const capGeo = new THREE.SphereGeometry(0.0115, 8, 6);
+  for (const endPt of [pts[0], pts[pts.length - 1]]) {
+    const cap = new THREE.Mesh(capGeo, doughMat);
+    cap.position.copy(endPt);
+    pg.add(cap);
+  }
+  const saltGeo = new THREE.BoxGeometry(0.0055, 0.0055, 0.0055);
+  const saltCoords = [
+    [-0.046, 0.044, 0.011], [0.046, 0.044, 0.011],
+    [-0.061, 0.006, 0.011], [0.061, 0.006, 0.011],
+    [-0.038, -0.033, 0.011], [0.038, -0.033, 0.011],
+    [0.000, -0.048, 0.011], [-0.018, 0.036, 0.010],
+    [0.018, 0.036, 0.012], [0.000, 0.008, 0.020]
+  ];
+  for (let i = 0; i < saltCoords.length; i++) {
+    const [sx, sy, sz] = saltCoords[i];
+    const s = new THREE.Mesh(saltGeo, saltMat);
+    s.position.set(sx, sy, sz);
+    s.rotation.set(i * 0.7, i * 1.1, i * 0.5);
+    pg.add(s);
+  }
+  pg.scale.setScalar(scale);
+  return pg;
+}
+
+function createLollipopMesh(colorHex = 0xe83868, swirlHex = 0xfff0f5, scale = 1) {
+  const lg = new THREE.Group();
+  const stickMat = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.75 });
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.145, 8), stickMat);
+  stick.position.set(0, -0.035, 0);
+  lg.add(stick);
+
+  const c1 = '#' + colorHex.toString(16).padStart(6, '0');
+  const c2 = '#' + swirlHex.toString(16).padStart(6, '0');
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = c1; ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = c2; ctx.lineWidth = 8; ctx.lineCap = 'round';
+  ctx.beginPath();
+  for (let i = 0; i <= 140; i++) {
+    const a = i * 0.24, r = i * 0.44;
+    const x = 64 + Math.cos(a) * r, y = 64 + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  const swirlTex = new THREE.CanvasTexture(cv); swirlTex.colorSpace = THREE.SRGBColorSpace;
+  const candyMat = new THREE.MeshStandardMaterial({ map: swirlTex, roughness: 0.16, metalness: 0.04 });
+  const edgeMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.18, metalness: 0.04 });
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.020, 20), [edgeMat, candyMat, candyMat]);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.set(0, 0.068, 0);
+  lg.add(disc);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.003, 6, 10), new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35 }));
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 0.023, 0);
+  lg.add(collar);
+
+  lg.scale.setScalar(scale);
+  return lg;
+}
+
 function createPubGroup() {
   const g = new THREE.Group();
   const std = o => new THREE.MeshStandardMaterial({ roughness: 0.88, ...o });
@@ -1688,7 +1818,7 @@ function createPubGroup() {
   const bulbMat = std({ color: 0xfff0c4, emissive: 0xffbe55, emissiveIntensity: 2.4 });
   const beerMat = std({ color: 0xe8a428, emissive: 0x3b2100, emissiveIntensity: 0.22, roughness: 0.18 });
   const foamMat = std({ color: 0xfaf4e6, roughness: 0.75 });
-  const glassMat = std({ color: 0xdbe8e4, transparent: true, opacity: 0.50, roughness: 0.10 });
+  const glassMat = std({ color: 0xdbe8e4, transparent: true, opacity: 0.50, roughness: 0.10, depthWrite: false });
 
   const add = (geo, mat, x = 0, y = 0, z = 0, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; g.add(m); return m; };
   const box = (w, h, d, mat, x, y, z, shadow = true) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, shadow);
@@ -1697,9 +1827,9 @@ function createPubGroup() {
   const addMug = (x, y, z, col = 0xe8a428) => {
     const mMat = col === 0xe8a428 ? beerMat : std({ color: col, roughness: 0.18 });
     cyl(0.068, 0.062, 0.17, glassMat, x, y + 0.085, z, 10, false);
-    cyl(0.056, 0.052, 0.13, mMat, x, y + 0.07, z, 10, false);
-    cyl(0.062, 0.060, 0.04, foamMat, x, y + 0.155, z, 10, false);
-    box(0.025, 0.09, 0.045, glassMat, x + 0.075, y + 0.085, z, false);
+    cyl(0.052, 0.049, 0.12, mMat, x, y + 0.066, z, 10, false);
+    cyl(0.055, 0.052, 0.036, foamMat, x, y + 0.146, z, 10, false);
+    box(0.022, 0.088, 0.04, glassMat, x + 0.078, y + 0.085, z, false);
   };
   const addBarrel = (x, y, z, sc = 1, horizontal = false) => {
     const bg = new THREE.Group(); bg.position.set(x, y, z);
@@ -1720,69 +1850,69 @@ function createPubGroup() {
   };
 
   // Kamenná podezdívka, podlaha, terasa, schody a kamenné šlapáky před vchodem
-  box(7.6, 0.55, 5.8, stone, 0, 0.22, 0);
+  box(7.6, 0.72, 5.8, stone, 0, 0.12, 0);
   box(7.0, 0.06, 5.2, floorMat, 0, 0.52, 0);
-  box(7.2, 0.08, 2.7, floorMat, 0, 0.50, 3.85);
+  box(7.2, 0.08, 2.6, floorMat, 0, 0.50, 3.90);
   box(2.55, 0.20, 0.48, stone, 0, 0.36, 5.36);
   box(2.75, 0.16, 0.48, stone, 0, 0.16, 5.78);
   for (let i = 0; i < 4; i++) cyl(0.45, 0.48, 0.08, stone, (i % 2 ? -0.35 : 0.35), 0.03, 6.4 + i * 0.75, 8);
   box(7.3, 0.12, 5.5, darkWood, 0, 3.16, 0);
 
-  // Hrázděné stěny s omítkou a otevřený vstup
-  box(7.0, 2.6, 0.22, plaster, 0, 1.85, -2.55);
+  // Hrázděné stěny s omítkou a otevřený vstup (bez překrývání stěn)
+  box(6.68, 2.6, 0.22, plaster, 0, 1.85, -2.55);
   for (const sx of [-1, 1]) box(0.22, 2.6, 5.32, plaster, sx * 3.45, 1.85, 0);
-  for (const sx of [-1, 1]) box(2.75, 2.6, 0.22, plaster, sx * 2.15, 1.85, 2.55);
-  box(1.65, 0.65, 0.22, plaster, 0, 2.82, 2.55);
+  for (const sx of [-1, 1]) box(2.56, 2.6, 0.22, plaster, sx * 2.06, 1.85, 2.55);
+  box(1.56, 0.66, 0.22, plaster, 0, 2.82, 2.55);
 
-  // Svislé, vodorovné i šikmé hrázděné trámy
-  for (const x of [-3.48, -0.78, 0.78, 3.48]) box(0.16, 2.68, 0.28, trim, x, 1.85, 2.56);
-  for (const x of [-3.48, 3.48]) box(0.16, 2.68, 0.28, trim, x, 1.85, -2.56);
-  for (const z of [-2.56, 0, 2.56]) for (const sx of [-1, 1]) box(0.28, 2.68, 0.16, trim, sx * 3.45, 1.85, z);
-  box(7.2, 0.15, 0.28, trim, 0, 2.48, 2.58);
-  box(7.2, 0.15, 0.28, trim, 0, 0.62, 2.58);
+  // Svislé, vodorovné i šikmé hrázděné trámy (bez duplicitních rohových sloupků)
+  for (const x of [-3.48, 3.48]) for (const z of [-2.56, 2.56]) box(0.28, 2.68, 0.28, trim, x, 1.85, z);
+  for (const sx of [-1, 1]) box(0.28, 2.68, 0.16, trim, sx * 3.45, 1.85, 0);
+  for (const x of [-0.78, 0.78]) box(0.16, 2.64, 0.28, trim, x, 1.85, 2.55);
+  box(7.24, 0.15, 0.30, trim, 0, 2.48, 2.55);
+  box(7.24, 0.15, 0.30, trim, 0, 0.62, 2.55);
   for (const sx of [-1, 1]) {
-    const brace = box(0.11, 1.25, 0.24, trim, sx * 3.08, 2.02, 2.56);
+    const brace = box(0.11, 1.15, 0.26, trim, sx * 3.08, 1.98, 2.55);
     brace.rotation.z = sx * 0.62;
   }
   // Otevřené kazetové dubové dveře s kováním a klikou
-  box(0.08, 1.9, 1.25, darkWood, -0.82, 1.5, 3.18);
-  box(0.11, 0.08, 0.65, iron, -0.82, 1.95, 2.95);
-  box(0.11, 0.08, 0.65, iron, -0.82, 1.05, 2.95);
-  box(0.14, 0.06, 0.14, brass, -0.82, 1.45, 3.65);
+  box(0.08, 1.9, 1.25, darkWood, -0.82, 1.5, 3.33);
+  box(0.11, 0.08, 0.65, iron, -0.82, 1.95, 3.06);
+  box(0.11, 0.08, 0.65, iron, -0.82, 1.05, 3.06);
+  box(0.14, 0.06, 0.14, brass, -0.82, 1.45, 3.78);
 
   // Okna s okenicemi a truhlíky muškátů
   const leafMat = std({ color: 0x2f6331, roughness: 0.9 });
   const flowerMat = std({ color: 0xd62d3c, roughness: 0.7 });
   for (const x of [-2.15, 2.15]) {
-    box(1.26, 1.12, 0.1, trim, x, 1.75, 2.66);
-    box(1.06, 0.92, 0.06, windowMat, x, 1.75, 2.69);
-    box(0.06, 0.92, 0.05, trim, x, 1.75, 2.72);
-    box(1.06, 0.06, 0.05, trim, x, 1.75, 2.72);
-    for (const s of [-1, 1]) box(0.36, 1.06, 0.07, shutterMat, x + s * 0.78, 1.75, 2.68);
+    box(1.26, 1.12, 0.08, trim, x, 1.75, 2.69);
+    box(1.06, 0.92, 0.04, windowMat, x, 1.75, 2.72);
+    box(0.06, 0.92, 0.04, trim, x, 1.75, 2.75);
+    box(1.06, 0.06, 0.03, trim, x, 1.75, 2.748);
+    for (const s of [-1, 1]) box(0.36, 1.06, 0.06, shutterMat, x + s * 0.82, 1.75, 2.70);
     // Truhlík s muškáty
-    box(1.26, 0.20, 0.26, darkWood, x, 1.12, 2.77);
+    box(1.26, 0.20, 0.26, darkWood, x, 1.06, 2.78);
     for (let k = -4; k <= 4; k++) {
-      add(new THREE.SphereGeometry(0.10, 6, 5), leafMat, x + k * 0.12, 1.25, 2.78);
-      if (k % 2 === 0) add(new THREE.SphereGeometry(0.065, 6, 5), flowerMat, x + k * 0.12, 1.32, 2.81);
+      add(new THREE.SphereGeometry(0.10, 6, 5), leafMat, x + k * 0.12, 1.19, 2.79);
+      if (k % 2 === 0) add(new THREE.SphereGeometry(0.065, 6, 5), flowerMat, x + k * 0.12, 1.26, 2.82);
     }
   }
   for (const sx of [-1, 1]) for (const z of [-0.9, 0.9]) {
-    box(0.1, 1.05, 1.1, trim, sx * 3.55, 1.78, z);
-    box(0.06, 0.85, 0.9, windowMat, sx * 3.58, 1.78, z);
-    box(0.05, 0.85, 0.05, trim, sx * 3.60, 1.78, z);
+    box(0.08, 1.05, 1.1, trim, sx * 3.57, 1.78, z);
+    box(0.04, 0.85, 0.9, windowMat, sx * 3.60, 1.78, z);
+    box(0.03, 0.85, 0.05, trim, sx * 3.625, 1.78, z);
   }
 
   // Sedlová střecha, štítové trámy, krokve, okapy a komín
-  const tri = new THREE.Shape([new THREE.Vector2(-3.6, 3.16), new THREE.Vector2(3.6, 3.16), new THREE.Vector2(0, 5.25)]);
-  for (const z of [-2.68, 2.54]) add(new THREE.ExtrudeGeometry(tri, { depth: 0.14, bevelEnabled: false }), plaster, 0, 0, z);
+  const tri = new THREE.Shape([new THREE.Vector2(-3.55, 3.22), new THREE.Vector2(3.55, 3.22), new THREE.Vector2(0, 5.22)]);
+  for (const z of [-2.62, 2.48]) add(new THREE.ExtrudeGeometry(tri, { depth: 0.14, bevelEnabled: false }), plaster, 0, 0, z);
   for (const s of [-1, 1]) {
-    box(4.8, 0.18, 6.2, roofMat, s * 2.02, 4.02, 0).rotation.z = -s * 0.54;
-    box(4.85, 0.14, 0.12, darkWood, s * 2.02, 3.98, 3.12).rotation.z = -s * 0.54;
+    box(4.8, 0.18, s === -1 ? 6.20 : 6.18, roofMat, s * 2.02, 4.02, 0).rotation.z = -s * 0.54;
+    box(4.85, 0.14, 0.12, darkWood, s * 2.02, 3.98, s === -1 ? 3.12 : 3.132).rotation.z = -s * 0.54;
     // Okap a okapová roura
     cyl(0.07, 0.07, 6.2, copper, s * 3.98, 2.72, 0, 8).rotation.x = Math.PI / 2;
     cyl(0.045, 0.045, 2.5, copper, s * 3.72, 1.45, -2.55, 8);
   }
-  box(0.28, 0.18, 6.3, darkWood, 0, 5.28, 0);
+  box(0.32, 0.22, 6.26, darkWood, 0, 5.26, 0);
   box(0.72, 2.2, 0.72, stone, -2.35, 4.7, -1.45);
   box(0.92, 0.16, 0.92, stone, -2.35, 5.84, -1.45);
   cyl(0.14, 0.16, 0.45, copper, -2.35, 6.1, -1.45, 10);
@@ -1794,12 +1924,12 @@ function createPubGroup() {
     box(0.24, 0.22, 0.24, stone, x, 0.58, 5.05);
   }
   for (const x of [-2.3, 2.3]) {
-    box(2.1, 0.08, 0.1, darkWood, x, 1.38, 5.05);
-    box(2.1, 0.06, 0.08, darkWood, x, 0.92, 5.05);
+    box(1.94, 0.08, 0.1, darkWood, x, 1.38, 5.05);
+    box(1.94, 0.06, 0.08, darkWood, x, 0.92, 5.05);
   }
   for (const sx of [-1, 1]) {
-    box(0.1, 0.08, 2.5, darkWood, sx * 3.35, 1.38, 3.85);
-    box(0.08, 0.06, 2.5, darkWood, sx * 3.35, 0.92, 3.85);
+    box(0.1, 0.08, 2.28, darkWood, sx * 3.35, 1.38, 3.83);
+    box(0.08, 0.06, 2.28, darkWood, sx * 3.35, 0.92, 3.83);
   }
   for (let i = -5; i <= 5; i++) {
     const bx = i * 0.62, sag = Math.cos((i / 5) * Math.PI * 0.5) * 0.08;
@@ -1837,8 +1967,8 @@ function createPubGroup() {
   sctx.fillStyle = '#fff8ea'; sctx.fillRect(39, 46, 52, 22);
   sctx.strokeStyle = '#fff8ea'; sctx.lineWidth = 6; sctx.strokeRect(88, 76, 16, 40);
   const signTex = new THREE.CanvasTexture(signCanvas); signTex.colorSpace = THREE.SRGBColorSpace;
-  box(2.55, 0.80, 0.08, std({ map: signTex, roughness: 0.6 }), 0, 2.82, 5.20);
-  box(2.64, 0.88, 0.05, darkWood, 0, 2.82, 5.16);
+  box(2.55, 0.80, 0.08, std({ map: signTex, roughness: 0.6 }), 0, 3.12, 5.22);
+  box(2.64, 0.88, 0.05, darkWood, 0, 3.12, 5.17);
 
   // Kovaná výstrč s lucernou u vchodu
   box(0.05, 0.05, 0.65, iron, -1.08, 2.55, 2.90);
@@ -1855,39 +1985,43 @@ function createPubGroup() {
     add(new THREE.SphereGeometry(0.05, 8, 6), bulbMat, Math.cos(a) * 0.45, 2.60, 0.25 + Math.sin(a) * 0.45);
   }
 
-  // Krb s římsou, měděným kotlíkem a animovaným plamenem
-  box(1.05, 1.65, 0.95, stone, -2.85, 1.38, -1.85);
-  box(1.18, 0.10, 1.05, darkWood, -2.82, 1.85, -1.82);
-  box(0.55, 0.42, 0.08, fireMat, -2.85, 0.96, -1.36);
+  // Krb s římsou, komínovým tělesem, měděným kotlíkem a animovaným plamenem
+  box(1.00, 1.65, 0.96, stone, -2.83, 1.38, -1.94);
+  box(0.86, 1.25, 0.78, stone, -2.83, 2.48, -2.02);
+  box(1.14, 0.10, 1.06, darkWood, -2.81, 1.85, -1.91);
+  box(0.55, 0.42, 0.04, fireMat, -2.83, 0.96, -1.44);
   const flames = [0, 1, 2].map(i => {
     const fl = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.28, 6), fireMat);
-    fl.position.set(-2.96 + i * 0.11, 0.95, -1.30); g.add(fl); return fl;
+    fl.position.set(-2.94 + i * 0.11, 0.95, -1.36); g.add(fl); return fl;
   });
-  add(new THREE.SphereGeometry(0.14, 10, 8), copper, -2.85, 1.02, -1.25);
+  add(new THREE.SphereGeometry(0.14, 10, 8), copper, -2.83, 1.02, -1.31);
 
-  // Parohy nad krbem (lovecká trofej)
-  box(0.32, 0.42, 0.05, darkWood, -2.85, 2.38, -1.35);
+  // Parohy nad krbem (lovecká trofej na komíně)
+  box(0.32, 0.42, 0.05, darkWood, -2.83, 2.52, -1.61);
   for (const s of [-1, 1]) {
-    const h = cyl(0.015, 0.025, 0.36, foamMat, -2.85 + s * 0.14, 2.52, -1.26, 7);
+    const h = cyl(0.015, 0.025, 0.36, foamMat, -2.83 + s * 0.14, 2.66, -1.52, 7);
     h.rotation.z = -s * 0.65; h.rotation.x = 0.35;
   }
 
-  // Vnitřní dubový stůl, lavice, svícen a půllitry
+  // Vnitřní dubový stůl, lavice s nohami, svícen a půllitry
   box(1.55, 0.08, 0.92, oakPlank, -1.75, 1.25, 0.7);
   for (const lx of [-0.55, 0.55]) box(0.09, 0.68, 0.65, darkWood, -1.75 + lx, 0.88, 0.7);
-  for (const sz of [-0.62, 0.62]) box(1.45, 0.07, 0.3, oakPlank, -1.75, 0.95, 0.7 + sz);
+  for (const sz of [-0.62, 0.62]) {
+    box(1.45, 0.07, 0.3, oakPlank, -1.75, 0.95, 0.7 + sz);
+    for (const lx of [-0.52, 0.52]) box(0.07, 0.40, 0.22, darkWood, -1.75 + lx, 0.74, 0.7 + sz);
+  }
   addMug(-1.5, 1.29, 0.68);
   addMug(-1.95, 1.29, 0.82, 0x5c2b12);
   cyl(0.055, 0.065, 0.14, bulbMat, -1.72, 1.36, 0.58, 8);
 
   // Výčepní pult (vpravo vzadu), mosazná opěrka, dvojitá pípa, půllitry a stoličky
-  box(2.55, 1.06, 0.68, darkWood, 1.95, 1.08, -0.88);
+  box(2.55, 1.04, 0.68, darkWood, 1.95, 1.08, -0.88);
   box(2.70, 0.08, 0.84, oakPlank, 1.95, 1.63, -0.88);
   cyl(0.025, 0.025, 2.45, brass, 1.95, 0.70, -0.45, 8).rotation.z = Math.PI / 2;
   // Barové stoličky těsně před pultem
   for (const sx of [1.2, 2.55]) {
     cyl(0.18, 0.18, 0.06, oakPlank, sx, 1.18, -0.34, 12);
-    cyl(0.04, 0.06, 0.62, darkWood, sx, 0.86, -0.34, 8);
+    cyl(0.04, 0.06, 0.61, darkWood, sx, 0.865, -0.34, 8);
   }
   // Dvojitá mosazná pípa s odkapávací mřížkou
   box(0.45, 0.03, 0.24, iron, 1.52, 1.68, -0.82);
@@ -1897,124 +2031,224 @@ function createPubGroup() {
   addMug(1.98, 1.67, -0.78);
   addMug(2.28, 1.67, -0.84, 0x5c2b12);
 
+  // Miska s preclíky (vlevo) a sklenice s lízátky (vpravo) na výčepním pultu
+  cyl(0.16, 0.11, 0.05, darkWood, 0.96, 1.695, -0.82, 12, false);
+  for (let i = 0; i < 2; i++) {
+    const pr = createPretzelMesh(0.85);
+    pr.position.set(0.94 + i * 0.04, 1.725 + i * 0.018, -0.82);
+    pr.rotation.set(Math.PI / 2 - 0.18 * i, 0, 0.4 + i * 0.9);
+    g.add(pr);
+  }
+  cyl(0.085, 0.075, 0.16, glassMat, 2.78, 1.75, -0.82, 12, false);
+  const lolliCols = [0xe83868, 0xf2b82e, 0x38b878, 0x9b5de5];
+  for (let i = 0; i < lolliCols.length; i++) {
+    const lp = createLollipopMesh(lolliCols[i], 0xfff5f8, 0.8);
+    const ang = i * Math.PI * 0.5 + 0.35;
+    lp.position.set(2.78 + Math.cos(ang) * 0.028, 1.84, -0.82 + Math.sin(ang) * 0.028);
+    lp.rotation.set(Math.sin(ang) * 0.24, ang * 0.6, -Math.cos(ang) * 0.24);
+    g.add(lp);
+  }
+
   // Sudy na stojanu a police s lahvemi za výčepem
   box(1.9, 0.14, 0.55, darkWood, 1.95, 0.62, -2.05);
   addBarrel(1.30, 0.69, -2.05, 0.95, true);
   addBarrel(2.55, 0.69, -2.05, 0.95, true);
-  box(2.35, 0.07, 0.34, oakPlank, 1.95, 1.92, -2.35);
-  box(2.35, 0.07, 0.34, oakPlank, 1.95, 2.28, -2.35);
+  box(2.35, 0.07, 0.34, oakPlank, 1.95, 1.68, -2.30);
+  box(2.35, 0.07, 0.34, oakPlank, 1.95, 2.02, -2.30);
   const bottleCols = [0x2a6635, 0x7c4a1a, 0x1e4d2b, 0x9b6424, 0x3b7a4a, 0x542c14];
   for (let i = 0; i < 6; i++) {
-    const bMat = std({ color: bottleCols[i], transparent: true, opacity: 0.84, roughness: 0.15 });
+    const bMat = std({ color: bottleCols[i], roughness: 0.14, metalness: 0.08 });
     const bx = 1.05 + i * 0.35;
-    cyl(0.042, 0.045, 0.22, bMat, bx, 2.06, -2.32, 8);
-    cyl(0.016, 0.022, 0.09, bMat, bx, 2.20, -2.32, 8);
+    cyl(0.042, 0.045, 0.22, bMat, bx, 1.825, -2.28, 8);
+    cyl(0.016, 0.022, 0.09, bMat, bx, 1.96, -2.28, 8);
   }
-  for (let i = 0; i < 4; i++) addMug(1.22 + i * 0.46, 2.32, -2.32);
+  for (let i = 0; i < 4; i++) addMug(1.22 + i * 0.46, 2.055, -2.28);
 
   // Tabule s ceníkem za barem (Na mýtince)
-  const menuCanvas = document.createElement('canvas'); menuCanvas.width = 280; menuCanvas.height = 176;
+  const menuCanvas = document.createElement('canvas'); menuCanvas.width = 300; menuCanvas.height = 216;
   const mctx = menuCanvas.getContext('2d');
-  mctx.fillStyle = '#18241b'; mctx.fillRect(0, 0, 280, 176);
-  mctx.strokeStyle = '#7b5836'; mctx.lineWidth = 8; mctx.strokeRect(6, 6, 268, 164);
-  mctx.fillStyle = '#f5d487'; mctx.font = 'bold 18px Georgia, serif'; mctx.textAlign = 'center';
-  mctx.fillText('THE CLEARING — MENU', 140, 36);
-  mctx.textAlign = 'left'; mctx.fillStyle = '#e7ece8'; mctx.font = '15px sans-serif';
-  mctx.fillText('Light 10° ........... 2 pts', 20, 68);
-  mctx.fillText('Lager 12° ........... 3 pts', 20, 96);
-  mctx.fillText('Dark Special ........ 5 pts', 20, 124);
-  mctx.fillStyle = '#ffb3b3'; mctx.fillText('Amanita Brew .... 2 F.A.', 20, 152);
+  mctx.fillStyle = '#18241b'; mctx.fillRect(0, 0, 300, 216);
+  mctx.strokeStyle = '#7b5836'; mctx.lineWidth = 8; mctx.strokeRect(6, 6, 288, 204);
+  mctx.fillStyle = '#f5d487'; mctx.font = 'bold 17px Georgia, serif'; mctx.textAlign = 'center';
+  mctx.fillText('THE CLEARING — MENU', 150, 32);
+  mctx.textAlign = 'left'; mctx.fillStyle = '#e7ece8'; mctx.font = '14px sans-serif';
+  mctx.fillText('Light 10° ............. 2 pts', 18, 60);
+  mctx.fillText('Lager 12° ............. 3 pts', 18, 86);
+  mctx.fillText('Dark Special .......... 5 pts', 18, 112);
+  mctx.fillStyle = '#ffb3b3'; mctx.fillText('Amanita Brew ...... 2 F.A.', 18, 138);
+  mctx.fillStyle = '#f7d996'; mctx.fillText('Pretzels .......... 3 mush.', 18, 164);
+  mctx.fillStyle = '#ff9ec4'; mctx.fillText('Lollipop .......... 5 mush.', 18, 190);
   const menuTex = new THREE.CanvasTexture(menuCanvas); menuTex.colorSpace = THREE.SRGBColorSpace;
-  box(1.42, 0.88, 0.05, std({ map: menuTex, roughness: 0.8 }), 1.95, 2.75, -2.41);
+  box(1.44, 0.78, 0.05, std({ map: menuTex, roughness: 0.8 }), 1.95, 2.65, -2.38);
 
-  // Vylepšený realistický hospodský za výčepem
+  // Stylizovaný 3D hospodský za výčepem
   const innkeeper = new THREE.Group();
-  innkeeper.position.set(1.95, 0.55, -1.62);
+  innkeeper.position.set(1.95, 0.55, -1.58);
 
-  // Malovaný obličej hospodského (oči, tváře, obočí, úsměv)
-  const ikCv = document.createElement('canvas'); ikCv.width = 256; ikCv.height = 256;
-  const ikx = ikCv.getContext('2d');
-  ikx.fillStyle = '#e6b898'; ikx.fillRect(0, 0, 256, 256);
-  for (const cx of [80, 176]) {
-    const rg = ikx.createRadialGradient(cx, 154, 4, cx, 154, 34);
-    rg.addColorStop(0, 'rgba(218, 108, 92, 0.45)'); rg.addColorStop(1, 'rgba(218, 108, 92, 0)');
-    ikx.fillStyle = rg; ikx.beginPath(); ikx.arc(cx, 154, 34, 0, Math.PI * 2); ikx.fill();
+  const skinMat = std({ color: 0xebb996, roughness: 0.68 });
+  const noseMat = std({ color: 0xe09d7c, roughness: 0.65 });
+  const cheekMat = std({ color: 0xe08d79, roughness: 0.72 });
+  const shirtMat = std({ color: 0xf3ece0, roughness: 0.85 });
+  const vestMat = std({ color: 0x2f5238, roughness: 0.84 });
+  const pantsMat = std({ color: 0x2c2520, roughness: 0.90 });
+  const bootMat = std({ color: 0x2a1b12, roughness: 0.72 });
+  const beltMat = std({ color: 0x3d2415, roughness: 0.65 });
+  const apronMat = std({ color: 0xf6f0e4, roughness: 0.86 });
+  const clothMat = std({ color: 0xb83a32, roughness: 0.84 });
+  const hairMat = std({ color: 0x593722, roughness: 0.85 });
+  const capMat = std({ color: 0x284730, roughness: 0.82 });
+  const eyeWhiteMat = std({ color: 0xfbf8f2, roughness: 0.40 });
+  const eyePupilMat = std({ color: 0x24160e, roughness: 0.12 });
+  const catchlightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35, roughness: 0.1 });
+  const smileMat = std({ color: 0x7a382c, roughness: 0.7 });
+  const featherGoldMat = std({ color: 0xe4a638, roughness: 0.6 });
+  const featherRedMat = std({ color: 0xc43b33, roughness: 0.6 });
+
+  const ipAdd = (geo, mat, x, y, z, parent = innkeeper) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  };
+
+  // Boty a kalhoty
+  for (const sx of [-1, 1]) {
+    ipAdd(new THREE.CylinderGeometry(0.082, 0.088, 0.18, 10), bootMat, sx * 0.115, 0.09, 0.01);
+    ipAdd(new THREE.CylinderGeometry(0.090, 0.080, 0.58, 10), pantsMat, sx * 0.115, 0.45, 0);
   }
-  for (const ex of [96, 160]) {
-    ikx.fillStyle = '#f8f6f0'; ikx.beginPath(); ikx.ellipse(ex, 114, 15, 10, 0, 0, Math.PI * 2); ikx.fill();
-    ikx.fillStyle = '#4e3522'; ikx.beginPath(); ikx.arc(ex, 114, 7.5, 0, Math.PI * 2); ikx.fill();
-    ikx.fillStyle = '#120e0a'; ikx.beginPath(); ikx.arc(ex, 114, 3.8, 0, Math.PI * 2); ikx.fill();
-    ikx.fillStyle = '#ffffff'; ikx.beginPath(); ikx.arc(ex - 2.5, 111.5, 2.0, 0, Math.PI * 2); ikx.fill();
-    ikx.strokeStyle = '#4b3020'; ikx.lineWidth = 6; ikx.lineCap = 'round';
-    ikx.beginPath(); ikx.moveTo(ex - 16, 97); ikx.quadraticCurveTo(ex, 91, ex + 16, 98); ikx.stroke();
+
+  // Trup: lněná košile, zelená vesta s knoflíky, opasek a zástěra
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.72, 0);
+  innkeeper.add(torso);
+
+  ipAdd(new THREE.CylinderGeometry(0.185, 0.215, 0.52, 16), shirtMat, 0, 0.28, 0, torso).scale.set(1.12, 1, 0.88);
+  ipAdd(new THREE.SphereGeometry(0.195, 14, 10), shirtMat, 0, 0.49, 0, torso).scale.set(1.15, 0.55, 0.90);
+  // V-výstřih a límec košile
+  for (const sx of [-1, 1]) {
+    const lapel = ipAdd(new THREE.BoxGeometry(0.075, 0.14, 0.03), shirtMat, sx * 0.055, 0.51, 0.125, torso);
+    lapel.rotation.z = -sx * 0.36;
+    lapel.rotation.x = -0.18;
   }
-  ikx.strokeStyle = '#7a3f32'; ikx.lineWidth = 4;
-  ikx.beginPath(); ikx.arc(128, 174, 20, 0.25, Math.PI - 0.25); ikx.stroke();
-  const ikFaceTex = new THREE.CanvasTexture(ikCv); ikFaceTex.colorSpace = THREE.SRGBColorSpace;
-  const ikFaceMat = std({ map: ikFaceTex, roughness: 0.72 });
+  ipAdd(new THREE.CylinderGeometry(0.068, 0.078, 0.15, 12), skinMat, 0, 0.58, 0.01, torso);
 
-  const skinMat = std({ color: 0xe6b898, roughness: 0.74 });
-  const shirtMat = std({ color: 0xf2ede0, roughness: 0.85 });
-  const vestMat = std({ color: 0x324b34, roughness: 0.84 });
-  const pantsMat = std({ color: 0x2b241d, roughness: 0.9 });
-  const apronMat = std({ color: 0xf6f1e6, roughness: 0.88, side: THREE.DoubleSide });
-  const clothMat = std({ color: 0xb43b32, roughness: 0.85 });
-  const hairMat = std({ color: 0x4b301f, roughness: 0.9 });
-  const capMat = std({ color: 0x2b3e2d, roughness: 0.88 });
-
-  const ipAdd = (geo, mat, x, y, z, parent = innkeeper) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  // Nohy, trup, košile, vesta s knoflíky a zavinovací zástěra
-  for (const sx of [-1, 1]) ipAdd(new THREE.CylinderGeometry(0.085, 0.075, 0.62, 10), pantsMat, sx * 0.12, 0.31, 0);
-  const torso = new THREE.Group(); torso.position.set(0, 0.62, 0); innkeeper.add(torso);
-  ipAdd(new THREE.SphereGeometry(0.24, 16, 12), vestMat, 0, 0.34, 0, torso).scale.set(1.05, 1.48, 0.82);
-  ipAdd(new THREE.CylinderGeometry(0.16, 0.21, 0.26, 12), shirtMat, 0, 0.56, 0.02, torso);
-  ipAdd(new THREE.CylinderGeometry(0.072, 0.082, 0.16, 10), skinMat, 0, 0.72, 0.01, torso);
-  for (let b = 0; b < 4; b++) ipAdd(new THREE.SphereGeometry(0.015, 6, 5), brass, 0, 0.45 - b * 0.09, 0.20, torso);
-  // Zakřivená zástěra kolem pasu a utěrka u boku
-  ipAdd(new THREE.CylinderGeometry(0.22, 0.27, 0.68, 16, 1, true, -Math.PI * 0.44, Math.PI * 0.88), apronMat, 0, 0.16, 0.02, torso);
-  ipAdd(new THREE.BoxGeometry(0.12, 0.26, 0.04), clothMat, -0.22, 0.14, 0.11, torso).rotation.z = 0.14;
-
-  // Hlava s nosem, ušima, zakrouceným knírem a čepicí (otáčí se za hráčem)
-  const headGroup = new THREE.Group(); headGroup.position.set(0, 0.84, 0.02); torso.add(headGroup);
-  const headGeo = new THREE.SphereGeometry(0.145, 22, 18);
-  const hp = headGeo.attributes.position, huv = headGeo.attributes.uv;
-  for (let i = 0; i < hp.count; i++) {
-    const x = hp.getX(i) * 0.90, y = hp.getY(i) * 1.08, z = hp.getZ(i) * 0.96;
-    hp.setXYZ(i, x, y, z);
-    huv.setXY(i, THREE.MathUtils.clamp(0.5 + x / 0.24, 0.02, 0.98), THREE.MathUtils.clamp(0.50 + y / 0.28, 0.02, 0.98));
+  // Vesta (zadní díl + dva přední díly kolem košile)
+  ipAdd(new THREE.CylinderGeometry(0.196, 0.222, 0.44, 16, 1, false, Math.PI * 0.65, Math.PI * 0.70), vestMat, 0, 0.26, -0.005, torso).scale.set(1.14, 1, 0.91);
+  for (const sx of [-1, 1]) {
+    const panel = ipAdd(new THREE.BoxGeometry(0.125, 0.41, 0.175), vestMat, sx * 0.115, 0.26, 0.045, torso);
+    panel.rotation.y = sx * 0.24;
   }
-  headGeo.computeVertexNormals();
-  const ikHead = new THREE.Mesh(headGeo, ikFaceMat); ikHead.position.set(0, 0.05, 0); ikHead.castShadow = true; headGroup.add(ikHead);
-  ipAdd(new THREE.SphereGeometry(0.024, 8, 6), skinMat, 0, 0.035, 0.145, headGroup).scale.set(0.85, 1.15, 1.1); // nos
-  for (const s of [-1, 1]) {
-    ipAdd(new THREE.SphereGeometry(0.026, 8, 6), skinMat, s * 0.132, 0.04, 0, headGroup).scale.set(0.45, 1.0, 0.7); // uši
-    const st = ipAdd(new THREE.ConeGeometry(0.020, 0.075, 7), hairMat, s * 0.032, 0.004, 0.140, headGroup); // knír
-    st.rotation.z = -s * 1.32; st.rotation.x = 0.18;
+  ipAdd(new THREE.BoxGeometry(0.14, 0.28, 0.08), vestMat, 0, 0.20, 0.145, torso);
+  for (let b = 0; b < 4; b++) {
+    ipAdd(new THREE.SphereGeometry(0.015, 8, 6), brass, 0, 0.31 - b * 0.065, 0.192, torso);
   }
-  ipAdd(new THREE.SphereGeometry(0.148, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, 0.055, -0.015, headGroup);
-  ipAdd(new THREE.CylinderGeometry(0.155, 0.148, 0.075, 16), capMat, 0, 0.15, 0.0, headGroup);
-  ipAdd(new THREE.CylinderGeometry(0.15, 0.15, 0.018, 12, 1, false, -0.8, 1.6), capMat, 0, 0.125, 0.08, headGroup);
 
-  // Ruce s vyhrnutými rukávy; pravá ruka leští půllitr
-  const leftArm = new THREE.Group(); leftArm.position.set(-0.27, 0.54, 0.02); torso.add(leftArm);
-  ipAdd(new THREE.CylinderGeometry(0.058, 0.062, 0.24, 10), shirtMat, -0.02, -0.10, 0.03, leftArm).rotation.x = -0.35;
-  ipAdd(new THREE.CylinderGeometry(0.046, 0.038, 0.24, 10), skinMat, -0.02, -0.22, 0.16, leftArm).rotation.x = -1.15;
-  ipAdd(new THREE.SphereGeometry(0.044, 8, 6), skinMat, -0.02, -0.27, 0.28, leftArm);
+  // Kožený opasek se sponou, pevná krémová zástěra a červená utěrka
+  ipAdd(new THREE.CylinderGeometry(0.226, 0.226, 0.065, 18), beltMat, 0, 0.075, 0.005, torso).scale.set(1.10, 1, 0.92);
+  ipAdd(new THREE.BoxGeometry(0.065, 0.072, 0.025), brass, 0, 0.075, 0.214, torso);
+  ipAdd(new THREE.CylinderGeometry(0.220, 0.252, 0.42, 18), apronMat, 0, -0.15, 0.008, torso).scale.set(1.09, 1, 0.92);
+  const towel = ipAdd(new THREE.BoxGeometry(0.095, 0.24, 0.036), clothMat, -0.22, -0.05, 0.11, torso);
+  towel.rotation.z = 0.16;
+  towel.rotation.y = -0.35;
 
-  const rightArm = new THREE.Group(); rightArm.position.set(0.27, 0.54, 0.02); torso.add(rightArm);
-  ipAdd(new THREE.CylinderGeometry(0.058, 0.062, 0.24, 10), shirtMat, 0.02, -0.10, 0.03, rightArm).rotation.x = -0.35;
-  ipAdd(new THREE.CylinderGeometry(0.046, 0.038, 0.24, 10), skinMat, 0.02, -0.22, 0.16, rightArm).rotation.x = -1.15;
-  ipAdd(new THREE.SphereGeometry(0.044, 8, 6), skinMat, 0.02, -0.26, 0.28, rightArm);
-  // Leštěný půllitr v pravé ruce
-  ipAdd(new THREE.CylinderGeometry(0.046, 0.042, 0.13, 10), glassMat, 0.01, -0.21, 0.34, rightArm);
-  ipAdd(new THREE.SphereGeometry(0.042, 7, 6), clothMat, 0.01, -0.17, 0.35, rightArm);
+  // Stylizovaná 3D hlava s výraznými rysy, knírem, bradkou a lesnickou čepicí
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.68, 0.01);
+  torso.add(headGroup);
+
+  ipAdd(new THREE.SphereGeometry(0.145, 22, 18), skinMat, 0, 0.08, 0, headGroup).scale.set(0.94, 1.06, 0.96);
+  ipAdd(new THREE.SphereGeometry(0.114, 16, 12), skinMat, 0, -0.005, 0.015, headGroup).scale.set(1.02, 0.82, 0.92);
+
+  // Mrkající 3D oči s odleskem
+  const ikEyes = new THREE.Group();
+  ikEyes.position.set(0, 0.105, 0);
+  headGroup.add(ikEyes);
+  for (const sx of [-1, 1]) {
+    ipAdd(new THREE.SphereGeometry(0.021, 10, 8), eyeWhiteMat, sx * 0.048, 0, 0.125, ikEyes).scale.set(1.05, 0.92, 0.55);
+    ipAdd(new THREE.SphereGeometry(0.014, 10, 8), eyePupilMat, sx * 0.048, 0, 0.133, ikEyes).scale.set(1, 1, 0.65);
+    ipAdd(new THREE.SphereGeometry(0.0048, 6, 5), catchlightMat, sx * 0.048 - 0.005, 0.006, 0.141, ikEyes);
+  }
+
+  // Růžové tváře, obočí, nos, uši a úsměv
+  for (const sx of [-1, 1]) {
+    const cheek = ipAdd(new THREE.SphereGeometry(0.028, 10, 8), cheekMat, sx * 0.080, 0.056, 0.112, headGroup);
+    cheek.scale.set(1.1, 0.75, 0.45);
+    const brow = ipAdd(new THREE.BoxGeometry(0.044, 0.013, 0.018), hairMat, sx * 0.050, 0.140, 0.128, headGroup);
+    brow.rotation.z = -sx * 0.16;
+    brow.rotation.y = sx * 0.18;
+    ipAdd(new THREE.SphereGeometry(0.025, 8, 6), skinMat, sx * 0.135, 0.080, 0, headGroup).scale.set(0.45, 0.95, 0.72);
+  }
+  ipAdd(new THREE.SphereGeometry(0.026, 12, 10), noseMat, 0, 0.074, 0.144, headGroup).scale.set(1.05, 0.95, 1.05);
+  const smile = ipAdd(new THREE.TorusGeometry(0.030, 0.005, 8, 14, Math.PI * 0.78), smileMat, 0, 0.028, 0.128, headGroup);
+  smile.rotation.z = -Math.PI * 0.89;
+
+  // Zakroucený 3D knír, bradka a kotlety
+  for (const sx of [-1, 1]) {
+    const mCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.004, 0.048, 0.143),
+      new THREE.Vector3(sx * 0.034, 0.044, 0.144),
+      new THREE.Vector3(sx * 0.064, 0.040, 0.132),
+      new THREE.Vector3(sx * 0.082, 0.055, 0.118)
+    ]);
+    const st = new THREE.Mesh(new THREE.TubeGeometry(mCurve, 14, 0.013, 8, false), hairMat);
+    st.castShadow = true;
+    headGroup.add(st);
+    ipAdd(new THREE.SphereGeometry(0.011, 7, 6), hairMat, sx * 0.082, 0.055, 0.118, headGroup);
+    ipAdd(new THREE.BoxGeometry(0.022, 0.058, 0.035), hairMat, sx * 0.124, 0.055, 0.025, headGroup);
+  }
+  ipAdd(new THREE.SphereGeometry(0.034, 10, 8), hairMat, 0, -0.022, 0.112, headGroup).scale.set(1.15, 0.95, 0.75);
+
+  // Vlasy vzadu a stylová lesnická čepice s kšiltem a pírkem
+  ipAdd(new THREE.SphereGeometry(0.148, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat, 0, 0.085, -0.015, headGroup);
+  const capGroup = new THREE.Group();
+  capGroup.position.set(0, 0.165, -0.005);
+  capGroup.rotation.x = -0.10;
+  headGroup.add(capGroup);
+  ipAdd(new THREE.SphereGeometry(0.155, 18, 12), capMat, 0, 0.035, 0, capGroup).scale.set(1.0, 0.56, 1.08);
+  ipAdd(new THREE.CylinderGeometry(0.152, 0.152, 0.032, 18), beltMat, 0, -0.005, 0, capGroup).scale.set(1.0, 1, 1.04);
+  ipAdd(new THREE.CylinderGeometry(0.155, 0.155, 0.018, 14, 1, false, -0.95, 1.90), capMat, 0, -0.018, 0.075, capGroup);
+  const feather1 = ipAdd(new THREE.ConeGeometry(0.015, 0.125, 6), featherGoldMat, 0.148, 0.068, 0.01, capGroup);
+  feather1.rotation.z = -0.38; feather1.rotation.x = -0.25;
+  const feather2 = ipAdd(new THREE.ConeGeometry(0.011, 0.095, 6), featherRedMat, 0.152, 0.050, 0.025, capGroup);
+  feather2.rotation.z = -0.52; feather2.rotation.x = -0.15;
+
+  // Kloubové paže s vyhrnutými rukávy a dubovým korbelem v pravé ruce
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.255, 0.49, 0.02);
+  torso.add(leftArm);
+  ipAdd(new THREE.SphereGeometry(0.068, 10, 8), shirtMat, 0, 0, 0, leftArm);
+  ipAdd(new THREE.CylinderGeometry(0.058, 0.060, 0.23, 10), shirtMat, -0.015, -0.11, 0.025, leftArm).rotation.x = -0.32;
+  ipAdd(new THREE.CylinderGeometry(0.064, 0.064, 0.045, 10), shirtMat, -0.015, -0.19, 0.065, leftArm).rotation.x = -0.32;
+  ipAdd(new THREE.CylinderGeometry(0.044, 0.038, 0.23, 10), skinMat, -0.015, -0.23, 0.175, leftArm).rotation.x = -1.12;
+  ipAdd(new THREE.SphereGeometry(0.042, 10, 8), skinMat, -0.015, -0.28, 0.29, leftArm).scale.set(0.95, 0.82, 1.15);
+  ipAdd(new THREE.SphereGeometry(0.018, 7, 6), skinMat, 0.022, -0.265, 0.295, leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.255, 0.49, 0.02);
+  torso.add(rightArm);
+  ipAdd(new THREE.SphereGeometry(0.068, 10, 8), shirtMat, 0, 0, 0, rightArm);
+  ipAdd(new THREE.CylinderGeometry(0.058, 0.060, 0.23, 10), shirtMat, 0.015, -0.11, 0.025, rightArm).rotation.x = -0.32;
+  ipAdd(new THREE.CylinderGeometry(0.064, 0.064, 0.045, 10), shirtMat, 0.015, -0.19, 0.065, rightArm).rotation.x = -0.32;
+  ipAdd(new THREE.CylinderGeometry(0.044, 0.038, 0.23, 10), skinMat, 0.015, -0.23, 0.175, rightArm).rotation.x = -1.12;
+  ipAdd(new THREE.SphereGeometry(0.042, 10, 8), skinMat, 0.015, -0.275, 0.29, rightArm).scale.set(0.95, 0.82, 1.15);
+  ipAdd(new THREE.SphereGeometry(0.018, 7, 6), skinMat, -0.022, -0.26, 0.295, rightArm);
+
+  // Dubový korbel s mosaznými obručemi a pěnou v pravé ruce
+  ipAdd(new THREE.CylinderGeometry(0.048, 0.044, 0.135, 12), darkWood, 0.01, -0.215, 0.355, rightArm);
+  for (const dy of [-0.042, 0.038]) {
+    ipAdd(new THREE.CylinderGeometry(0.050, 0.050, 0.016, 12), brass, 0.01, -0.215 + dy, 0.355, rightArm);
+  }
+  ipAdd(new THREE.BoxGeometry(0.016, 0.072, 0.028), brass, 0.062, -0.215, 0.355, rightArm);
+  ipAdd(new THREE.CylinderGeometry(0.045, 0.044, 0.026, 12), foamMat, 0.01, -0.142, 0.355, rightArm);
+
   g.add(innkeeper);
 
   const pubLight = new THREE.PointLight(0xffad48, 2.0, 16); pubLight.position.set(0.2, 2.38, 0.25); g.add(pubLight);
   const porchLight = new THREE.PointLight(0xffb552, 1.3, 12); porchLight.position.set(-0.6, 2.35, 3.85); g.add(porchLight);
   const hearthLight = new THREE.PointLight(0xff6b22, 1.4, 8); hearthLight.position.set(-2.3, 1.15, -1.25); g.add(hearthLight);
 
-  return { group: g, windowMat, pubLight, porchLight, hearthLight, flames, innkeeper, ikTorso: torso, ikHead: headGroup, ikRightArm: rightArm, ikLeftArm: leftArm };
+  return { group: g, windowMat, pubLight, porchLight, hearthLight, flames, innkeeper, ikTorso: torso, ikHead: headGroup, ikRightArm: rightArm, ikLeftArm: leftArm, ikEyes };
 }
 
 const cabinObj = createCabinGroup(); scene.add(cabinObj.group);
@@ -2179,33 +2413,50 @@ function rebuildWorld(centerX, centerZ) {
   for (let i = 0; i < posAttr.count; i++) {
     const lx = posAttr.getX(i), lz = posAttr.getZ(i), wx = lx + snapX, wz = lz + snapZ;
     posAttr.setY(i, terrainH(wx, wz));
-    const pathBlend = 1.0 - smoothstep(0.7, 2.3, Math.abs(wx - pathX(wz)));
-    const stBlend = streamInfluence(wx, wz), clBlend = clearingInfluence(wx, wz);
-    const n = valueNoise2D(wx * 0.35, wz * 0.35), big = valueNoise2D(wx * 0.11, wz * 0.11, state.seed + 5), fine = valueNoise2D(wx * 1.3, wz * 1.3, state.seed + 9);
-    tmpColor.setHex(0x4b3a24);
-    tmpColor.lerp(tmpColor2.setHex(0x315e21), smoothstep(0.24, 0.48, big * 0.7 + fine * 0.3));
-    tmpColor.lerp(tmpColor2.setHex(0x634828), smoothstep(0.55, 0.85, fine) * (1.0 - clBlend) * 0.35);
-    tmpColor.lerp(tmpColor2.setHex(0x54822e), clBlend * 0.82);
-    tmpColor.lerp(tmpColor2.setHex(0x7c5438), pathBlend * (0.8 + fine * 0.2));
-    tmpColor.lerp(tmpColor2.setHex(0x443f37), stBlend);
-    tmpColor.multiplyScalar(1.25 + n * 0.60);
-    colAttr.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
     terrainGeo.attributes.uv.setXY(i, wx / 5.5, wz / 5.5);
+  }
+  const stride = TERRAIN_SEGS + 1;
+  for (let row = 0; row <= TERRAIN_SEGS; row++) {
+    for (let col = 0; col <= TERRAIN_SEGS; col++) {
+      const i = row * stride + col;
+      const wx = posAttr.getX(i) + snapX, wy = posAttr.getY(i), wz = posAttr.getZ(i) + snapZ;
+      const il = row * stride + Math.max(0, col - 1), ir = row * stride + Math.min(TERRAIN_SEGS, col + 1);
+      const iu = Math.max(0, row - 1) * stride + col, id = Math.min(TERRAIN_SEGS, row + 1) * stride + col;
+      const dx = Math.max(0.05, posAttr.getX(ir) - posAttr.getX(il));
+      const dz = Math.max(0.05, posAttr.getZ(id) - posAttr.getZ(iu));
+      const slope = Math.hypot((posAttr.getY(ir) - posAttr.getY(il)) / dx, (posAttr.getY(id) - posAttr.getY(iu)) / dz);
+
+      const pathBlend = 1.0 - smoothstep(0.7, 2.3, Math.abs(wx - pathX(wz)));
+      const stBlend = streamInfluence(wx, wz), clBlend = clearingInfluence(wx, wz);
+      const n = valueNoise2D(wx * 0.35, wz * 0.35), big = valueNoise2D(wx * 0.11, wz * 0.11, state.seed + 5), fine = valueNoise2D(wx * 1.3, wz * 1.3, state.seed + 9);
+      tmpColor.setHex(0x4b3a24);
+      tmpColor.lerp(tmpColor2.setHex(0x315e21), smoothstep(0.24, 0.48, big * 0.7 + fine * 0.3));
+      tmpColor.lerp(tmpColor2.setHex(0x244a1d), smoothstep(0.6, -1.2, wy) * (1.0 - stBlend) * 0.48);
+      tmpColor.lerp(tmpColor2.setHex(0x626b2c), smoothstep(2.0, 5.5, wy) * (1.0 - clBlend) * 0.46);
+      tmpColor.lerp(tmpColor2.setHex(0x634828), smoothstep(0.55, 0.85, fine) * (1.0 - clBlend) * 0.35);
+      tmpColor.lerp(tmpColor2.setHex(0x5a4c3b), smoothstep(0.20, 0.52, slope) * (1.0 - clBlend) * 0.54);
+      tmpColor.lerp(tmpColor2.setHex(0x54822e), clBlend * 0.82);
+      tmpColor.lerp(tmpColor2.setHex(0x7c5438), pathBlend * (0.8 + fine * 0.2));
+      tmpColor.lerp(tmpColor2.setHex(0x2b2922), stBlend);
+      tmpColor.multiplyScalar(1.25 + n * 0.60);
+      colAttr.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
+    }
   }
   terrainMesh.position.set(snapX, 0, snapZ); posAttr.needsUpdate = true; terrainGeo.attributes.uv.needsUpdate = true; colAttr.needsUpdate = true; terrainGeo.computeVertexNormals();
 
   waterMeshes.forEach((mesh, m) => {
-    const k = streamIndex(centerZ) + m - 1, pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv;
-    for (let row = 0; row <= 6; row++) {
-      const vOff = -2.0 + (row / 6) * 4.0;
+    const k = streamIndex(centerZ) + m - 1, pos = mesh.geometry.attributes.position, uv = mesh.geometry.attributes.uv, depthAttr = mesh.geometry.attributes.aDepth;
+    for (let row = 0; row <= WATER_ROWS; row++) {
+      const vOff = -2.35 + (row / WATER_ROWS) * 4.70;
       for (let i = 0; i <= STREAM_SEGS; i++) {
         const j = row * (STREAM_SEGS + 1) + i, x = snapX - 150 + (i / STREAM_SEGS) * 300, z = streamZ(k, x) + vOff;
         const slope = streamZ(k, x + 0.5) - streamZ(k, x - 0.5);
         pos.setXYZ(j, x, WATER_Y, z);
         uv.setXY(j, x, vOff / Math.sqrt(1 + slope * slope));
+        depthAttr.setX(j, WATER_Y - terrainH(x, z));
       }
     }
-    pos.needsUpdate = uv.needsUpdate = true; mesh.geometry.computeVertexNormals();
+    pos.needsUpdate = uv.needsUpdate = depthAttr.needsUpdate = true; mesh.geometry.computeVertexNormals();
     const br = getBridge(k); bridges[m].position.set(br.x, 0.04, br.z); bridges[m].rotation.y = br.yaw;
   });
 
@@ -2218,7 +2469,7 @@ function rebuildWorld(centerX, centerZ) {
     const offset = inStream ? (b - 0.5) * 2.1 : (n % 2 ? 1 : -1) * (1.05 + b * 0.9);
     const pz = streamZ(k, px) + offset;
     const sc = inStream ? (0.8 + a * a * 1.7) : (0.36 + a * a * 0.95);
-    const py = inStream ? (WATER_Y - 0.1 + a * 0.2) : (terrainH(px, pz) + 0.01);
+    const py = inStream ? Math.max(terrainH(px, pz) + 0.03, WATER_Y - 0.22 + a * 0.28) : (terrainH(px, pz) + 0.01);
     dummy.position.set(px, py, pz);
     dummy.rotation.set(a * 6, b * 6, a * 3);
     dummy.scale.set(sc * 1.25, sc * 0.62, sc);
@@ -2270,7 +2521,7 @@ function rebuildWorld(centerX, centerZ) {
         while (species < 3 && speciesRoll >= acc) acc += mix[++species];
         if (nearPath && species === 0) continue;
         const sapling = (species === 0 || species === 2) && rx < 0.13;
-        const baseH = terrainH(tx, tz) - 0.04, scaleH = sapling ? (0.42 + rz * 0.24) : (1.05 + rz * 0.85), scaleR = sapling ? (0.40 + rx * 0.18) : (0.62 + rx * 0.42);
+        const baseH = terrainH(tx, tz) - 0.14, scaleH = sapling ? (0.42 + rz * 0.24) : (1.05 + rz * 0.85), scaleR = sapling ? (0.40 + rx * 0.18) : (0.62 + rx * 0.42);
         const trunkScaleR = species === 3 ? scaleR * 0.72 : (species === 1 ? scaleR * 0.90 : scaleR);
 
         dummy.position.set(tx, baseH, tz); dummy.rotation.set((rx - 0.5) * 0.035, yaw, (rz - 0.5) * 0.035); dummy.scale.set(trunkScaleR, scaleH, trunkScaleR); dummy.updateMatrix();
@@ -2324,9 +2575,13 @@ function rebuildWorld(centerX, centerZ) {
         }
       } else if (distCam < 60 && distToPath > 1.7 && brInf < 0.08 && spawn >= state.density && spawn < state.density + 0.16) {
         const baseH = terrainH(tx, tz);
-        if ((rx < 0.45 || distToStream < 2.6) && clInf < 0.4 && rockIdx < MAX_PROPS) { dummy.position.set(tx, baseH + 0.05, tz); dummy.rotation.set(rx * 2, rz * 3, 0); dummy.scale.set(1.1, 0.75, 1); dummy.updateMatrix(); rockInst.setMatrixAt(rockIdx++, dummy.matrix); }
-        else if (rx > 0.72 && clInf < 0.5 && distToStream > 2.0 && stumpIdx < MAX_STUMPS) { const ss = 0.85 + rz * 0.65; dummy.position.set(tx, baseH - 0.02, tz); dummy.rotation.set((rx - 0.85) * 0.15, rz * 6.28, (rz - 0.5) * 0.12); dummy.scale.set(ss, ss * (0.7 + rx * 0.4), ss); dummy.updateMatrix(); stumpInst.setMatrixAt(stumpIdx++, dummy.matrix); }
-        else if (clInf < 0.3 && distToStream > 2.2 && logIdx < MAX_PROPS) { dummy.position.set(tx, baseH + 0.08, tz); dummy.rotation.set(0, rz * Math.PI, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); logInst.setMatrixAt(logIdx++, dummy.matrix); }
+        if ((rx < 0.45 || distToStream < 2.6) && clInf < 0.4 && rockIdx < MAX_PROPS) { dummy.position.set(tx, baseH - 0.04, tz); dummy.rotation.set(rx * 2, rz * 3, 0); dummy.scale.set(1.1, 0.75, 1); dummy.updateMatrix(); rockInst.setMatrixAt(rockIdx++, dummy.matrix); }
+        else if (rx > 0.72 && clInf < 0.5 && distToStream > 2.0 && stumpIdx < MAX_STUMPS) { const ss = 0.85 + rz * 0.65; dummy.position.set(tx, baseH - 0.08, tz); dummy.rotation.set((rx - 0.85) * 0.15, rz * 6.28, (rz - 0.5) * 0.12); dummy.scale.set(ss, ss * (0.7 + rx * 0.4), ss); dummy.updateMatrix(); stumpInst.setMatrixAt(stumpIdx++, dummy.matrix); }
+        else if (clInf < 0.3 && distToStream > 2.2 && logIdx < MAX_PROPS) {
+          const lyaw = rz * Math.PI, ldx = Math.cos(lyaw) * 1.1, ldz = -Math.sin(lyaw) * 1.1;
+          const tiltZ = Math.atan2(terrainH(tx + ldx, tz + ldz) - terrainH(tx - ldx, tz - ldz), 2.2);
+          dummy.position.set(tx, baseH + 0.03, tz); dummy.rotation.set(0, lyaw, tiltZ); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); logInst.setMatrixAt(logIdx++, dummy.matrix);
+        }
       }
     }
   }
@@ -2531,7 +2786,7 @@ function goToPub() {
 scene.add(camera);
 const heldMug = new THREE.Group();
 const heldBeerMat = new THREE.MeshStandardMaterial({ color: 0xe8a428, emissive: 0x3b2100, emissiveIntensity: 0.25, roughness: 0.2 });
-const heldGlassMat = new THREE.MeshStandardMaterial({ color: 0xdbe8e4, transparent: true, opacity: 0.52, roughness: 0.12 });
+const heldGlassMat = new THREE.MeshStandardMaterial({ color: 0xdbe8e4, transparent: true, opacity: 0.52, roughness: 0.12, depthWrite: false });
 const heldFoamMat = new THREE.MeshStandardMaterial({ color: 0xf7f1e1, roughness: 0.75 });
 {
   const addM = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); heldMug.add(m); };
@@ -2544,12 +2799,28 @@ heldMug.position.set(0.24, -0.20, -0.40);
 heldMug.visible = false;
 camera.add(heldMug);
 
+const heldPretzel = createPretzelMesh(1.0);
+heldPretzel.position.set(0.24, -0.20, -0.40);
+heldPretzel.visible = false;
+camera.add(heldPretzel);
+
+const heldLollipop = createLollipopMesh(0xe83868, 0xfff0f5, 1.0);
+heldLollipop.position.set(0.24, -0.20, -0.40);
+heldLollipop.visible = false;
+camera.add(heldLollipop);
+
+function hideHeldItems() {
+  heldMug.visible = heldPretzel.visible = heldLollipop.visible = false;
+}
+
 const PUB_BEERS = [
-  { id: 'desitka', key: '1', name: 'Forest Light 10° (0.3 L)', desc: 'Crisp, refreshing spring-water beer. Slightly boosts walking speed.', cost: 2, currency: 'edible', color: 0xeeb838, drunk: 0.25, dream: 0, msg: 'Cheers! Forest Light hits the spot.' },
-  { id: 'lezak', key: '2', name: 'Golden Lager 12° (0.5 L)', desc: 'Rich draft lager with thick foam. Brings warm spirits.', cost: 3, currency: 'edible', color: 0xdf921e, drunk: 0.45, dream: 0, msg: 'Proper pint! The innkeeper pours a great glass.' },
-  { id: 'special', key: '3', name: 'Dark Woodland Special (0.5 L)', desc: 'Strong honey dark ale for seasoned foragers. Packs a punch!', cost: 5, currency: 'edible', color: 0x5c2b12, drunk: 0.85, dream: 0, msg: 'Dark Special warms both heart and boots!' },
-  { id: 'muchomurak', key: '4', name: 'Forbidden Amanita Brew (0.3 L)', desc: 'Secret potion brewed from fly agarics. Dreamy, colorful forest!', cost: 2, currency: 'much', color: 0xd9386a, drunk: 0.65, dream: 1.0, msg: 'Bold sip! The forest shimmers in magical colors...' },
-  { id: 'voda', key: '5', name: 'Spring Water (0.5 L)', desc: 'Pure forest spring water to sober up.', cost: 0, currency: 'free', color: 0xc8eef8, drunk: -10, dream: -10, msg: 'Fresh spring water — clear head again!' }
+  { id: 'desitka', key: '1', kind: 'drink', name: 'Forest Light 10° (0.3 L)', desc: 'Crisp, refreshing spring-water beer. Slightly boosts walking speed.', cost: 2, currency: 'edible', color: 0xeeb838, drunk: 0.25, dream: 0, msg: 'Cheers! Forest Light hits the spot.' },
+  { id: 'lezak', key: '2', kind: 'drink', name: 'Golden Lager 12° (0.5 L)', desc: 'Rich draft lager with thick foam. Brings warm spirits.', cost: 3, currency: 'edible', color: 0xdf921e, drunk: 0.45, dream: 0, msg: 'Proper pint! The innkeeper pours a great glass.' },
+  { id: 'special', key: '3', kind: 'drink', name: 'Dark Woodland Special (0.5 L)', desc: 'Strong honey dark ale for seasoned foragers. Packs a punch!', cost: 5, currency: 'edible', color: 0x5c2b12, drunk: 0.85, dream: 0, msg: 'Dark Special warms both heart and boots!' },
+  { id: 'muchomurak', key: '4', kind: 'drink', name: 'Forbidden Amanita Brew (0.3 L)', desc: 'Secret potion brewed from fly agarics. Dreamy, colorful forest!', cost: 2, currency: 'much', color: 0xd9386a, drunk: 0.65, dream: 1.0, msg: 'Bold sip! The forest shimmers in magical colors...' },
+  { id: 'precliky', key: '5', kind: 'pretzel', name: 'Salted Pretzels', desc: 'Warm, crispy salted pretzels fresh from the oven. Settles your stomach and cuts tipsiness.', cost: 3, currency: 'any', drunk: -0.35, dream: 0, sugar: 0, msg: 'Crunchy and salty! Fresh pub pretzels hit the spot.' },
+  { id: 'lizatko', key: '6', kind: 'lollipop', name: 'Forest Lollipop', desc: 'Sweet berry-swirl lollipop on a stick. Gives a cheerful sugar rush (+22% walk speed)!', cost: 5, currency: 'any', drunk: 0, dream: 0, sugar: 25, msg: 'Sweet berry lollipop! Sugar rush boosts your stride!' },
+  { id: 'voda', key: '7', kind: 'drink', name: 'Spring Water (0.5 L)', desc: 'Pure forest spring water to sober up.', cost: 0, currency: 'free', color: 0xc8eef8, drunk: -10, dream: -10, msg: 'Fresh spring water — clear head again!' }
 ];
 
 function spendEdiblePoints(cost) {
@@ -2563,6 +2834,15 @@ function spendEdiblePoints(cost) {
   basket.liska -= takeLiska; rem -= takeLiska;
   if (rem > 0 && basket.hrib > 0) { basket.hrib--; pubState.credit += 2 - rem; rem = 0; }
 }
+function spendAnyMushrooms(cost) {
+  let rem = cost;
+  for (const key of ['muchomurka', 'liska', 'hrib']) {
+    const take = Math.min(basket[key], rem);
+    basket[key] -= take;
+    rem -= take;
+    if (rem <= 0) break;
+  }
+}
 function playPubClink() {
   if (!audioOn || !audioCtx) return;
   const now = audioCtx.currentTime;
@@ -2574,8 +2854,29 @@ function playPubClink() {
     osc.connect(g); g.connect(audioCtx.destination); osc.start(now + dt); osc.stop(now + dt + 0.27);
   }
 }
+function playSnackSound(kind) {
+  if (!audioOn || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  if (kind === 'pretzel') {
+    const len = Math.floor(audioCtx.sampleRate * 0.12);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate), data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.4) * 0.6;
+    const src = audioCtx.createBufferSource(); src.buffer = buf;
+    const filter = audioCtx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.setValueAtTime(1400, now);
+    const g = audioCtx.createGain(); g.gain.setValueAtTime(0.11, now);
+    src.connect(filter); filter.connect(g); g.connect(audioCtx.destination); src.start(now);
+  } else {
+    for (const [f, dt] of [[880, 0], [1320, 0.07]]) {
+      const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(f, now + dt);
+      g.gain.setValueAtTime(0.0001, now + dt); g.gain.linearRampToValueAtTime(0.055, now + dt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dt + 0.20);
+      osc.connect(g); g.connect(audioCtx.destination); osc.start(now + dt); osc.stop(now + dt + 0.22);
+    }
+  }
+}
 function soberUp() {
-  pubState.drunk = 0; pubState.dream = 0; pubState.mugTimer = 0; heldMug.visible = false;
+  pubState.drunk = 0; pubState.dream = 0; pubState.mugTimer = 0; pubState.heldType = null; hideHeldItems();
   showToast('Fresh spring water — clear head again!');
   if (pubState.menuOpen) renderPubMenu();
 }
@@ -2587,15 +2888,32 @@ function buyBeer(beer) {
   } else if (beer.currency === 'much') {
     if (basket.muchomurka < beer.cost) { showToast(`You need ${beer.cost} fly agarics!`); return; }
     basket.muchomurka -= beer.cost;
+  } else if (beer.currency === 'any') {
+    if (getTotalMushrooms() < beer.cost) { showToast(`You need ${beer.cost} mushrooms of any kind!`); return; }
+    spendAnyMushrooms(beer.cost);
   }
-  pubState.beers++;
-  pubState.drunk = Math.min(2.2, pubState.drunk + beer.drunk);
-  if (beer.dream > 0) pubState.dream = Math.min(1.5, pubState.dream + beer.dream);
-  pubState.sipTimer = 1.6;
-  pubState.mugTimer = 12.0;
-  heldBeerMat.color.setHex(beer.color);
-  heldMug.visible = true;
-  playPubClink();
+  if (beer.kind === 'pretzel' || beer.kind === 'lollipop') {
+    pubState.snacks++;
+    if (beer.drunk < 0) pubState.drunk = Math.max(0, pubState.drunk + beer.drunk);
+    if (beer.sugar > 0) pubState.sugarTimer = Math.max(pubState.sugarTimer, beer.sugar);
+    pubState.heldType = beer.kind;
+    pubState.sipTimer = 1.6;
+    pubState.mugTimer = 12.0;
+    hideHeldItems();
+    (beer.kind === 'pretzel' ? heldPretzel : heldLollipop).visible = true;
+    playSnackSound(beer.kind);
+  } else {
+    pubState.beers++;
+    pubState.drunk = Math.min(2.2, pubState.drunk + beer.drunk);
+    if (beer.dream > 0) pubState.dream = Math.min(1.5, pubState.dream + beer.dream);
+    pubState.heldType = 'mug';
+    pubState.sipTimer = 1.6;
+    pubState.mugTimer = 12.0;
+    heldBeerMat.color.setHex(beer.color);
+    hideHeldItems();
+    heldMug.visible = true;
+    playPubClink();
+  }
   updateBasketUI();
   showToast(beer.msg);
 }
@@ -2609,14 +2927,15 @@ function depositEdibleMushrooms() {
 }
 const pubModal = document.getElementById('pub-modal'), pubMenuList = document.getElementById('pub-menu-list');
 function renderPubMenu() {
-  const pts = getEdiblePoints();
+  const pts = getEdiblePoints(), totalMush = getTotalMushrooms();
   document.getElementById('pub-hrib').textContent = basket.hrib;
   document.getElementById('pub-liska').textContent = basket.liska;
   document.getElementById('pub-much').textContent = basket.muchomurka;
+  document.getElementById('pub-mush-total').textContent = totalMush;
   document.getElementById('pub-credit').textContent = pubState.credit;
   document.getElementById('pub-points').textContent = pts;
-  const mood = pubState.dream > 0.1 ? 'magically dreamy' : pubState.drunk < 0.15 ? 'sober forager' : pubState.drunk < 0.65 ? 'merry and relaxed' : pubState.drunk < 1.3 ? 'tipsy and cheerful' : 'singing regular';
-  document.getElementById('pub-mood').textContent = `Mood: ${mood} (drinks: ${pubState.beers})`;
+  const mood = pubState.dream > 0.1 ? 'magically dreamy' : pubState.drunk >= 1.3 ? 'singing regular' : pubState.drunk >= 0.65 ? 'tipsy and cheerful' : pubState.drunk >= 0.15 ? 'merry and relaxed' : pubState.sugarTimer > 0.1 ? 'sugar-rushed and cheerful' : 'sober forager';
+  document.getElementById('pub-mood').textContent = `Mood: ${mood} (drinks: ${pubState.beers}, snacks: ${pubState.snacks})`;
   document.getElementById('btn-pub-deposit').disabled = (basket.hrib + basket.liska) === 0;
   pubMenuList.innerHTML = '';
   for (const beer of PUB_BEERS) {
@@ -2629,6 +2948,7 @@ function renderPubMenu() {
     let canBuy = true, label = 'Free';
     if (beer.currency === 'edible') { canBuy = pts >= beer.cost; label = `Buy (${beer.cost} pts)`; }
     else if (beer.currency === 'much') { canBuy = basket.muchomurka >= beer.cost; label = `Buy (${beer.cost} F)`; }
+    else if (beer.currency === 'any') { canBuy = totalMush >= beer.cost; label = `Buy (${beer.cost} mushrooms)`; }
     else { canBuy = pubState.drunk > 0.02 || pubState.dream > 0.02; }
     btn.textContent = label; btn.disabled = !canBuy;
     btn.addEventListener('click', () => buyBeer(beer));
@@ -2736,7 +3056,7 @@ let needResize = false;
 function animate(now) {
   const dt = Math.min((now - lastTime) * 0.001, 0.1), tSec = now * 0.001; lastTime = now;
   const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 2.0 : 1.0;
-  const beerBoost = pubState.drunk > 0.05 ? 1.12 : 1.0;
+  const beerBoost = (pubState.drunk > 0.05 ? 1.12 : 1.0) * (pubState.sugarTimer > 0.05 ? 1.22 : 1.0);
   let movedDist = 0;
   if (!pubState.menuOpen) {
     if (state.autoPath) { const dWalk = dt * 1.55 * state.speed * beerBoost; state.walk += dWalk; state.z = state.walk; state.x = pathX(state.z); state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0); movedDist = dWalk; }
@@ -2746,14 +3066,17 @@ function animate(now) {
 
   pubState.drunk = Math.max(0, pubState.drunk - dt * 0.018);
   pubState.dream = Math.max(0, pubState.dream - dt * 0.065);
+  pubState.sugarTimer = Math.max(0, pubState.sugarTimer - dt);
   if (pubState.mugTimer > 0) {
     pubState.mugTimer = Math.max(0, pubState.mugTimer - dt);
     if (pubState.sipTimer > 0) pubState.sipTimer = Math.max(0, pubState.sipTimer - dt);
     const sipP = pubState.sipTimer > 0 ? Math.sin((pubState.sipTimer / 1.6) * Math.PI) : 0;
-    heldMug.visible = pubState.mugTimer > 0;
-    heldMug.position.set(0.24 - sipP * 0.14, -0.20 + sipP * 0.10 + Math.sin(tSec * 2.5) * 0.005, -0.40 + sipP * 0.08);
-    heldMug.rotation.set(sipP * 0.55, 0.25, sipP * 0.35);
-  } else heldMug.visible = false;
+    const heldObj = pubState.heldType === 'pretzel' ? heldPretzel : pubState.heldType === 'lollipop' ? heldLollipop : heldMug;
+    hideHeldItems();
+    heldObj.visible = pubState.mugTimer > 0;
+    heldObj.position.set(0.24 - sipP * 0.14, -0.20 + sipP * 0.10 + Math.sin(tSec * 2.5) * 0.005, -0.40 + sipP * 0.08);
+    heldObj.rotation.set(sipP * 0.55, 0.25, sipP * 0.35);
+  } else { hideHeldItems(); }
 
   stepAccum += movedDist; if (stepAccum > 1.75) { stepAccum = 0; triggerStepSound(sprint); }
   if (Math.hypot(state.x - lastBuildCenterX, state.z - lastBuildCenterZ) > 24 || state.seed !== lastBuildSeed || state.density !== lastBuildDensity) rebuildWorld(state.x, state.z);
@@ -2767,7 +3090,7 @@ function animate(now) {
 
   const aimed = findAimedMushroom();
   if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Porcini' : (aimed.type === 'liska' ? 'Chanterelle' : 'Fly Agaric')} — Pick [E / Click]`; promptEl.classList.add('visible'); }
-  else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `The Clearing Pub — Order Beer (${getEdiblePoints()} pts) [E / Click]`; promptEl.classList.add('visible'); }
+  else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `The Clearing Pub — Order (${getEdiblePoints()} pts · ${getTotalMushrooms()} mush.) [E / Click]`; promptEl.classList.add('visible'); }
   else { let near = 1e9; for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z)); for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z)); if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Animal nearby — Throw mushroom [F]'; promptEl.classList.add('visible'); } else promptEl.classList.remove('visible'); }
 
   const sunAngle = (state.day - 0.15) * Math.PI, sunH = Math.sin(sunAngle);
@@ -2785,10 +3108,14 @@ function animate(now) {
   scene.environmentIntensity = THREE.MathUtils.lerp(0.32, 0.08, nightFactor);
 
   cullInstances(); updateGrass(); updateProjectiles(dt);
-  // stínová oblast je posunutá před kameru, aby stíny nevznikaly až těsně před hráčem
+  const [clx, clz] = cabinLocal(state.x, state.z), inCab = Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95;
+  const [plx, plz] = pubLocal(state.x, state.z), inPub = Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45;
+  const inInterior = inCab || inPub;
+  // stínová oblast je posunutá před kameru; uvnitř budov je ukotvená, aby stíny při otáčení nepoblikávaly
   const SH = 3.5, ahead = dShadow * 0.6;
-  const shx = Math.round((state.x - Math.sin(state.yaw) * ahead) / SH) * SH, shz = Math.round((state.z - Math.cos(state.yaw) * ahead) / SH) * SH;
-  const sk = `${shx}_${shz}_${state.day}_${Math.round(state.x / SH)}_${Math.round(state.z / SH)}`;
+  const shx = inInterior ? Math.round(state.x / 4) * 4 : Math.round((state.x - Math.sin(state.yaw) * ahead) / SH) * SH;
+  const shz = inInterior ? Math.round(state.z / 4) * 4 : Math.round((state.z - Math.cos(state.yaw) * ahead) / SH) * SH;
+  const sk = `${shx}_${shz}_${state.day}_${inInterior ? 1 : Math.round(state.x / SH)}_${inInterior ? 1 : Math.round(state.z / SH)}`;
   if (sk !== shadowKey) { shadowKey = sk; sunLight.position.set(shx + 66, Math.max(sunH * 40, 14) * 3, shz + 84); sunLight.target.position.set(shx, 0, shz); renderer.shadowMap.needsUpdate = true; }
   sunLight.intensity = THREE.MathUtils.lerp(2.1, 0.28, nightFactor);
   hemiLight.intensity = THREE.MathUtils.lerp(1.2, 0.22, nightFactor);
@@ -2796,24 +3123,31 @@ function animate(now) {
   tmpHemiGnd.copy(HEMI_GND_DAY).lerp(HEMI_GND_SUNSET, dusk * 0.60).lerp(HEMI_GND_NIGHT, nightFactor);
   hemiLight.color.copy(tmpHemiSky);
   hemiLight.groundColor.copy(tmpHemiGnd);
-  cabinObj.windowMat.emissiveIntensity = THREE.MathUtils.lerp(0.15, 2.2, nightFactor); { const [clx, clz] = cabinLocal(state.x, state.z), inCab = Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95; cabinObj.cabinLight.intensity += ((inCab ? 2.4 : nightFactor * 2.6) - cabinObj.cabinLight.intensity) * Math.min(1, dt * 6); }
+  cabinObj.windowMat.emissiveIntensity = THREE.MathUtils.lerp(0.15, 2.2, nightFactor);
+  cabinObj.cabinLight.intensity += ((inCab ? 2.4 : nightFactor * 2.6) - cabinObj.cabinLight.intensity) * Math.min(1, dt * 6);
   pubObj.windowMat.emissiveIntensity = THREE.MathUtils.lerp(0.35, 2.4, nightFactor);
   {
-    const [plx, plz] = pubLocal(state.x, state.z), inPub = Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45;
     pubObj.pubLight.intensity += ((inPub ? 3.1 : 1.4 + nightFactor * 1.7) - pubObj.pubLight.intensity) * Math.min(1, dt * 6);
     pubObj.porchLight.intensity = 0.8 + nightFactor * 1.8;
-    pubObj.hearthLight.intensity = 1.15 + Math.sin(tSec * 9.5) * 0.25 + Math.sin(tSec * 15.2) * 0.15;
+    pubObj.hearthLight.intensity = 1.15 + Math.sin(tSec * 4.8) * 0.08 + Math.sin(tSec * 7.9) * 0.05;
     pubObj.flames.forEach((fl, i) => {
       fl.scale.y = 0.8 + Math.sin(tSec * 11 + i * 2.1) * 0.32;
       fl.rotation.z = Math.sin(tSec * 8 + i) * 0.18;
     });
-    pubObj.ikTorso.position.y = 0.62 + Math.sin(tSec * 2.2) * 0.012;
-    const lookYaw = inPub ? THREE.MathUtils.clamp(Math.atan2(plx - 1.95, plz + 1.62), -0.85, 0.85) : Math.sin(tSec * 0.7) * 0.25;
+    pubObj.ikTorso.position.y = 0.72 + Math.sin(tSec * 2.1) * 0.010;
+    const lookYaw = inPub ? THREE.MathUtils.clamp(Math.atan2(plx - 1.95, plz + 1.58), -0.85, 0.85) : Math.sin(tSec * 0.7) * 0.25;
     pubObj.ikHead.rotation.y += (lookYaw - pubObj.ikHead.rotation.y) * Math.min(1, dt * 5);
-    pubObj.ikHead.rotation.x = inPub ? -0.04 + Math.sin(tSec * 1.8) * 0.03 : 0.04;
-    pubObj.ikRightArm.rotation.z = -0.18 + Math.sin(tSec * 5.2) * 0.12;
-    pubObj.ikRightArm.rotation.x = -0.15 + Math.cos(tSec * 5.2) * 0.08;
-    pubObj.ikLeftArm.rotation.x = Math.sin(tSec * 1.6) * 0.05;
+    const targetHeadX = inPub ? -0.03 + Math.sin(tSec * 1.8) * 0.035 : 0.04;
+    pubObj.ikHead.rotation.x += (targetHeadX - pubObj.ikHead.rotation.x) * Math.min(1, dt * 5);
+    const blinkPhase = tSec % 4.3;
+    pubObj.ikEyes.scale.y = blinkPhase > 4.16 ? 0.12 : 1.0;
+    const cheersX = inPub ? -0.32 + Math.sin(tSec * 2.6) * 0.06 : -0.14 + Math.cos(tSec * 3.8) * 0.06;
+    const cheersZ = inPub ? -0.12 + Math.sin(tSec * 2.2) * 0.06 : -0.16 + Math.sin(tSec * 3.8) * 0.09;
+    pubObj.ikRightArm.rotation.x += (cheersX - pubObj.ikRightArm.rotation.x) * Math.min(1, dt * 5);
+    pubObj.ikRightArm.rotation.z += (cheersZ - pubObj.ikRightArm.rotation.z) * Math.min(1, dt * 5);
+    const leftX = inPub ? -0.12 + Math.sin(tSec * 2.0) * 0.08 : Math.sin(tSec * 1.5) * 0.05;
+    pubObj.ikLeftArm.rotation.x += (leftX - pubObj.ikLeftArm.rotation.x) * Math.min(1, dt * 5);
+    pubObj.ikLeftArm.rotation.z = inPub ? 0.12 + Math.sin(tSec * 1.6) * 0.04 : 0.06;
   }
 
   for (let i = 0; i < deerList.length; i++) {
