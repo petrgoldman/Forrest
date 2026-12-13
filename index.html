@@ -220,15 +220,35 @@
     padding: 32px; font-size: 14px; line-height: 1.6;
   }
   #ui { max-height: calc(100dvh - 32px); overflow-y: auto; }
-  #stick, #pick, #throw { display: none; position: fixed; z-index: 9; border-radius: 50%; touch-action: none; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
-  #stick { left: 24px; width: 128px; height: 128px; background: rgba(10,18,13,.35); border: 2px solid rgba(220,240,225,.35); }
-  #knob { position: absolute; left: 36px; top: 36px; width: 52px; height: 52px; border-radius: 50%; background: rgba(220,240,225,.6); pointer-events: none; }
-  #pick { right: 24px; width: 76px; height: 76px; }
-  body.touch #stick, body.touch #pick, body.touch #throw { display: block; }
-  #throw { right: 112px; width: 64px; height: 64px; }
+  #stick, #pick, #throw, #climb, #run {
+    display: none; position: fixed; z-index: 9; border-radius: 50%;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  #stick { left: 20px; width: 124px; height: 124px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); background: rgba(10,18,13,.35); border: 2px solid rgba(220,240,225,.35); }
+  #knob { position: absolute; left: 34px; top: 34px; width: 52px; height: 52px; border-radius: 50%; background: rgba(220,240,225,.6); pointer-events: none; }
+  #pick, #throw, #climb, #run {
+    align-items: center; justify-content: center; padding: 0;
+    font-size: 12px; font-weight: 600;
+    background: rgba(12, 26, 18, 0.72);
+    border: 1.5px solid rgba(155, 224, 178, 0.48);
+    color: #e9f7ed;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  }
+  #pick { right: 18px; width: 70px; height: 70px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); }
+  #throw { right: 98px; width: 62px; height: 62px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  #climb { right: 18px; width: 68px; height: 68px; bottom: calc(102px + env(safe-area-inset-bottom, 0px)); }
+  #run { right: 96px; width: 64px; height: 64px; bottom: calc(98px + env(safe-area-inset-bottom, 0px)); }
+  body.touch #stick { display: block; }
+  body.touch #pick, body.touch #throw, body.touch #climb, body.touch #run { display: flex; }
+  #run.active { background: rgba(235, 168, 52, 0.56); border-color: #ffd37a; color: #fff; box-shadow: 0 0 14px rgba(246, 198, 96, 0.58); }
+  #climb.ready { background: rgba(66, 178, 118, 0.42); border-color: #8ee5b3; box-shadow: 0 0 12px rgba(116, 214, 158, 0.48); }
+  #climb.urgent { background: rgba(235, 134, 48, 0.58); border-color: #ffd180; color: #fff; box-shadow: 0 0 16px rgba(245, 152, 66, 0.68); }
+  #climb.active { background: rgba(82, 183, 136, 0.64); border-color: #a6f2c7; color: #fff; }
   body.touch #btn-pointer { display: none; }
-  body.touch #prompt { bottom: 176px; }
-  body.touch #toast { top: 64px; bottom: auto; white-space: nowrap; }
+  body.touch #prompt { bottom: calc(182px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+  body.touch #toast { top: 118px; bottom: auto; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
 
   #pub-modal {
     position: fixed; inset: 0; z-index: 25;
@@ -317,8 +337,10 @@
 <canvas id="c"></canvas>
 <div id="crosshair"></div>
 <div id="stick"><div id="knob"></div></div>
-<button id="pick">Pick</button>
-<button id="throw">Throw</button>
+<button id="pick" type="button">Pick</button>
+<button id="throw" type="button">Throw</button>
+<button id="climb" type="button" aria-label="Climb tree">Climb</button>
+<button id="run" type="button" aria-label="Run" aria-pressed="false">Run</button>
 <div id="prompt"></div>
 <div id="toast"></div>
 <div id="fx-overlay"></div>
@@ -445,7 +467,7 @@
 <script type="module">
 import * as THREE from 'three';
 
-const isTouch = window.matchMedia('(pointer: coarse)').matches;
+let isTouch = window.matchMedia('(pointer: coarse)').matches || (('ontouchstart' in window || navigator.maxTouchPoints > 0) && window.matchMedia('(any-pointer: coarse)').matches && window.innerWidth <= 1024);
 const C = THREE.ShaderChunk;
 C.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogView;\n#endif';
 C.fog_vertex = '#ifdef USE_FOG\n vFogDepth = -mvPosition.z; vFogView = mvPosition.xyz;\n#endif';
@@ -3016,11 +3038,26 @@ function updateProjectiles(dt) {
   }
 }
 const btnClimb = document.getElementById('btn-climb');
+const btnTouchClimb = document.getElementById('climb'), btnRun = document.getElementById('run');
+const stick = document.getElementById('stick'), knob = document.getElementById('knob');
+const joy = { x: 0, y: 0, id: null };
+function endStick(e) {
+  if (e && e.pointerId !== joy.id) return;
+  joy.id = null; joy.x = joy.y = 0; knob.style.transform = '';
+}
+let touchSprint = false, runPtrId = null, runDownAt = 0, runWasActive = false;
+function updateRunBtn() {
+  btnRun.classList.toggle('active', touchSprint);
+  btnRun.setAttribute('aria-pressed', String(touchSprint));
+  btnRun.textContent = touchSprint ? 'Run ON' : 'Run';
+}
 const climb = { active: false, tree: null, height: 0, targetHeight: 0, angle: 0 };
 let boarHitTimer = 0;
 function updateClimbBtn() {
   btnClimb.textContent = climb.active ? 'Climb Down (C / Space)' : 'Climb Tree (C / Space)';
   btnClimb.classList.toggle('active', climb.active);
+  btnTouchClimb.textContent = climb.active ? 'Down' : 'Climb';
+  btnTouchClimb.classList.toggle('active', climb.active);
 }
 function resetClimb() {
   climb.active = false; climb.tree = null; climb.height = 0; climb.targetHeight = 0;
@@ -3052,12 +3089,13 @@ function climbDown() {
   showToast('Climbed down from the tree');
 }
 function climbNearestTree() {
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
   if (climb.active) { climbDown(); return; }
   const [clx, clz] = cabinLocal(state.x, state.z), [plx, plz] = pubLocal(state.x, state.z);
   if ((Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95) || (Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45)) {
     showToast('Go outside near a tree to climb'); return;
   }
-  const found = findNearestTree(isBoarThreat() ? 3.6 : 3.0);
+  const found = findNearestTree(isBoarThreat() ? 4.0 : 3.2);
   if (!found) { showToast('Get closer to a tree to climb it!'); return; }
   setAutoPath(false);
   const t = found.tree;
@@ -3070,7 +3108,9 @@ function climbNearestTree() {
   state.z = t.z + Math.sin(climb.angle) * r;
   triggerStepSound(1.3);
   updateClimbBtn();
-  showToast('Climbed up the tree! Safe from boars — press C / Space to climb down.');
+  showToast(isTouch
+    ? 'Climbed up the tree! Safe from boars — tap Down or pull stick down to climb down.'
+    : 'Climbed up the tree! Safe from boars — press C / Space to climb down.');
 }
 const blackoutEl = document.getElementById('blackout'), blackoutMsgEl = document.getElementById('blackout-msg');
 const knockout = { phase: 'none', timer: 0, rollDir: 1, reason: 'injury', wakeMsgShown: false };
@@ -3082,6 +3122,7 @@ function triggerKnockout(reason = 'injury') {
   if (knockout.phase !== 'none') return;
   resetClimb(); closePubMenu(); setAutoPath(false);
   for (const k in keys) keys[k] = false;
+  touchSprint = false; runPtrId = null; updateRunBtn(); endStick();
   knockout.reason = reason; knockout.wakeMsgShown = false;
   knockout.phase = 'fall'; knockout.timer = 1.8; knockout.rollDir = Math.random() < 0.5 ? 1 : -1;
   blackoutMsgEl.textContent = reason === 'thirst'
@@ -3364,8 +3405,6 @@ pubModal.addEventListener('click', e => { if (e.target === pubModal) closePubMen
 document.getElementById('btn-clear-basket').addEventListener('click', () => { basket.hrib = basket.liska = basket.muchomurka = 0; updateBasketUI(); showToast('Basket emptied'); });
 const ui = document.getElementById('ui'); document.getElementById('toggle-ui').addEventListener('click', () => ui.classList.toggle('collapsed'));
 
-const joy = { x: 0, y: 0, id: null };
-const stick = document.getElementById('stick'), knob = document.getElementById('knob');
 function moveStick(e) {
   const r = stick.getBoundingClientRect();
   let x = (e.clientX - r.left - r.width / 2) / 46, y = (e.clientY - r.top - r.height / 2) / 46;
@@ -3374,18 +3413,65 @@ function moveStick(e) {
   const dead = Math.hypot(x, y) < 0.15; joy.x = dead ? 0 : x; joy.y = dead ? 0 : y;
   if (!dead) setAutoPath(false);
 }
-stick.addEventListener('pointerdown', e => { e.preventDefault(); joy.id = e.pointerId; stick.setPointerCapture(e.pointerId); moveStick(e); });
+stick.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
+  joy.id = e.pointerId;
+  try { stick.setPointerCapture(e.pointerId); } catch (_) {}
+  moveStick(e);
+});
 stick.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveStick(e); });
-const endStick = e => { if (e && e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(t, endStick);
-window.addEventListener('blur', () => endStick());
-document.getElementById('pick').addEventListener('click', () => document.getElementById('btn-collect').click());
-for (const id of ['btn-throw', 'throw']) document.getElementById(id).addEventListener('click', throwMushroom);
+function endRun(e) {
+  if (e && e.pointerId !== runPtrId) return;
+  const heldMs = performance.now() - runDownAt;
+  runPtrId = null;
+  if (!runWasActive && heldMs >= 350 && touchSprint) {
+    touchSprint = false;
+    updateRunBtn();
+  }
+}
+btnRun.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
+  runPtrId = e.pointerId; runDownAt = performance.now(); runWasActive = touchSprint;
+  touchSprint = !touchSprint; updateRunBtn();
+  try { btnRun.setPointerCapture(e.pointerId); } catch (_) {}
+});
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) btnRun.addEventListener(t, endRun);
+btnTouchClimb.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
+  climbNearestTree();
+});
+document.getElementById('pick').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
+  document.getElementById('btn-collect').click();
+});
+document.getElementById('throw').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (knockout.phase !== 'none' || pubState.menuOpen) return;
+  throwMushroom();
+});
+document.getElementById('btn-throw').addEventListener('click', throwMushroom);
+window.addEventListener('blur', () => {
+  endStick(); runPtrId = null;
+  for (const k in keys) keys[k] = false;
+});
 document.getElementById('btn-door').addEventListener('click', goToCabin);
 document.getElementById('btn-pub').addEventListener('click', goToPub);
 document.getElementById('btn-sober').addEventListener('click', soberUp);
 btnClimb.addEventListener('click', climbNearestTree);
-if (isTouch) { document.body.classList.add('touch'); ui.classList.add('collapsed'); }
+function enableTouchUI() {
+  isTouch = true;
+  if (!document.body.classList.contains('touch')) {
+    document.body.classList.add('touch');
+    ui.classList.add('collapsed');
+  }
+}
+if (isTouch) enableTouchUI();
+window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') enableTouchUI(); }, { passive: true });
 
 const dayLabels = ['Dawn', 'Morning', 'Noon', 'Afternoon', 'Golden Hour', 'Dusk', 'Night'];
 document.getElementById('timeOfDay').addEventListener('input', e => { state.day = parseFloat(e.target.value); document.getElementById('val-time').textContent = dayLabels[Math.min(dayLabels.length - 1, Math.floor(state.day * dayLabels.length))]; });
@@ -3420,7 +3506,7 @@ function animate(now) {
   }
   playerStatus.stumbleCur += (playerStatus.stumbleDir - playerStatus.stumbleCur) * Math.min(1, dt * 2.4);
 
-  const sprint = (keys['ShiftLeft'] || keys['ShiftRight']) ? 2.0 : 1.0;
+  const sprint = (keys['ShiftLeft'] || keys['ShiftRight'] || touchSprint) ? 2.0 : 1.0;
   const drunkPace = pubState.drunk > 0.05 && pubState.drunk < 0.85 ? 1.10 : (drunkOver > 0 ? (1.0 - drunkOver * 0.18) * (1.0 + Math.sin(tSec * 3.7) * 0.28 * drunkOver) : 1.0);
   const thirstSlow = playerStatus.thirst > 80 ? 0.86 : 1.0;
   const injurySlow = playerStatus.injury > 60 ? 0.84 : 1.0;
@@ -3443,7 +3529,7 @@ function animate(now) {
     } else {
       if (climb.height > 0) climb.height = Math.max(0, climb.height - 6.0 * dt);
       if (state.autoPath) {
-        const dWalk = dt * 1.55 * state.speed * beerBoost;
+        const dWalk = dt * 1.55 * state.speed * sprint * beerBoost;
         state.walk += dWalk; state.z = state.walk;
         state.x = pathX(state.z) + Math.sin(tSec * 1.65) * 1.15 * drunkOver;
         state.targetYaw = Math.atan2(-(pathX(state.z + 4.0) - state.x), -4.0);
@@ -3549,13 +3635,26 @@ function animate(now) {
   const targetFov = 62 + (pubState.dream > 0.02 ? Math.sin(tSec * 2.4) * 4.5 * Math.min(1, pubState.dream) : 0) + Math.sin(tSec * 1.4) * (sway * 65 + drunkOver * 4.5);
   if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = targetFov; camera.updateProjectionMatrix(); }
 
+  const [clx, clz] = cabinLocal(state.x, state.z), inCab = Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95;
+  const [plx, plz] = pubLocal(state.x, state.z), inPub = Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45;
+  const boarThreat = isBoarThreat();
+  const climbAvail = !climb.active && !inPub && !inCab ? findNearestTree(boarThreat ? 4.0 : 3.2) : null;
+  btnTouchClimb.classList.toggle('ready', Boolean(climbAvail && !boarThreat));
+  btnTouchClimb.classList.toggle('urgent', Boolean(climbAvail && boarThreat));
+
   const aimed = findAimedMushroom();
-  if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Porcini' : (aimed.type === 'liska' ? 'Chanterelle' : 'Fly Agaric')} — Pick [E / Click]`; promptEl.classList.add('visible'); }
-  else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `The Clearing Pub — Order (${getEdiblePoints()} pts · ${getTotalMushrooms()} mush.) [E / Click]`; promptEl.classList.add('visible'); }
-  else if (climb.active) { promptEl.textContent = `In tree (${climb.height.toFixed(1)} m) — Safe from boars [W/S: height · C/Space: climb down]`; promptEl.classList.add('visible'); }
-  else if (isBoarThreat()) {
-    const nt = findNearestTree(3.6);
-    promptEl.textContent = nt ? 'Boar nearby! Climb tree [C / Space] or Sprint [Shift]' : 'Boar nearby! Run [Shift] toward a tree!';
+  if (aimed) { promptEl.textContent = `${aimed.type === 'hrib' ? 'Porcini' : (aimed.type === 'liska' ? 'Chanterelle' : 'Fly Agaric')} — Pick [${isTouch ? 'Tap Pick' : 'E / Click'}]`; promptEl.classList.add('visible'); }
+  else if (isAtPubBar() && !pubState.menuOpen) { promptEl.textContent = `The Clearing Pub — Order (${getEdiblePoints()} pts · ${getTotalMushrooms()} mush.) [${isTouch ? 'Tap Pick' : 'E / Click'}]`; promptEl.classList.add('visible'); }
+  else if (climb.active) {
+    promptEl.textContent = isTouch
+      ? `In tree (${climb.height.toFixed(1)} m) — Safe from boars [Stick: height · Down: climb down]`
+      : `In tree (${climb.height.toFixed(1)} m) — Safe from boars [W/S: height · C/Space: climb down]`;
+    promptEl.classList.add('visible');
+  }
+  else if (boarThreat) {
+    promptEl.textContent = climbAvail
+      ? (isTouch ? 'Boar nearby! Tap Climb or Run!' : 'Boar nearby! Climb tree [C / Space] or Sprint [Shift]')
+      : (isTouch ? 'Boar nearby! Tap Run toward a tree!' : 'Boar nearby! Run [Shift] toward a tree!');
     promptEl.classList.add('visible');
   } else {
     const nt = findNearestTree(2.4);
@@ -3563,8 +3662,8 @@ function animate(now) {
     for (const d of deerList) near = Math.min(near, Math.hypot(d.x - state.x, d.z - state.z));
     for (const b of boarList) near = Math.min(near, Math.hypot(b.x - state.x, b.z - state.z));
     for (const q of squirrelList) near = Math.min(near, Math.hypot(q.x - state.x, q.z - state.z));
-    if (nt) { promptEl.textContent = 'Tree nearby — Climb [C / Space]'; promptEl.classList.add('visible'); }
-    else if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = 'Animal nearby — Throw mushroom [F]'; promptEl.classList.add('visible'); }
+    if (nt && !inPub && !inCab) { promptEl.textContent = isTouch ? 'Tree nearby — Tap Climb' : 'Tree nearby — Climb [C / Space]'; promptEl.classList.add('visible'); }
+    else if (near < 9 && basket.hrib + basket.liska + basket.muchomurka > 0) { promptEl.textContent = isTouch ? 'Animal nearby — Tap Throw' : 'Animal nearby — Throw mushroom [F]'; promptEl.classList.add('visible'); }
     else promptEl.classList.remove('visible');
   }
 
@@ -3583,8 +3682,6 @@ function animate(now) {
   scene.environmentIntensity = THREE.MathUtils.lerp(0.32, 0.08, nightFactor);
 
   cullInstances(); updateGrass(); updateProjectiles(dt);
-  const [clx, clz] = cabinLocal(state.x, state.z), inCab = Math.abs(clx) < 2.3 && Math.abs(clz) < 1.95;
-  const [plx, plz] = pubLocal(state.x, state.z), inPub = Math.abs(plx) < 3.3 && Math.abs(plz) < 2.45;
   const inInterior = inCab || inPub;
   // stínová oblast je posunutá před kameru; uvnitř budov je ukotvená, aby stíny při otáčení nepoblikávaly
   const SH = 3.5, ahead = dShadow * 0.6;
@@ -3665,10 +3762,14 @@ function animate(now) {
     if ((b.state === 'root' || b.state === 'walk') && !playerSafeFromBoar && b.warnCooldown <= 0) {
       if (distP < 7.0) {
         b.state = 'charge'; b.stateTimer = 11.0; playBoarGrunt(true);
-        showToast('A wild boar is charging! Sprint (Shift) or climb a tree (C / Space)!');
+        showToast(isTouch
+          ? 'A wild boar is charging! Tap Run or Climb a tree!'
+          : 'A wild boar is charging! Sprint (Shift) or climb a tree (C / Space)!');
       } else if (distP < 11.5) {
         b.state = 'warn'; b.stateTimer = 1.4; playBoarGrunt(false);
-        showToast('A wild boar spotted you! Run (Shift) or climb a tree (C / Space)!');
+        showToast(isTouch
+          ? 'A wild boar spotted you! Tap Run or Climb a tree!'
+          : 'A wild boar spotted you! Run (Shift) or climb a tree (C / Space)!');
       }
     }
 
